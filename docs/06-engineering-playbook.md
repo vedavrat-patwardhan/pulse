@@ -25,14 +25,15 @@ Read `AGENTS.md` (Next.js 16 has breaking changes; the docs are in `node_modules
 
 ## Database migrations (IMPORTANT)
 1. Edit `prisma/schema.prisma`.
-2. Generate SQL by diffing the live DB against the schema, with the update notice suppressed and the output written to a file:
+2. Generate SQL by diffing the **previous committed schema** against the new one (not the live DB: `--from-config-datasource` fails with P4002 because of the `user_profile_id_auth_users_fkey` cross-schema FK to `auth.users`). Write the old schema to a temp file first:
    ```bash
    mkdir -p prisma/migrations/<YYYYMMDDHHMMSS>_<name>
+   git show HEAD:prisma/schema.prisma > <scratchpad>/old.prisma
    PRISMA_HIDE_UPDATE_MESSAGE=1 CHECKPOINT_DISABLE=1 ./node_modules/.bin/prisma migrate diff \
-     --from-config-datasource --to-schema prisma/schema.prisma --script \
+     --from-schema <scratchpad>/old.prisma --to-schema prisma/schema.prisma --script \
      --output prisma/migrations/<YYYYMMDDHHMMSS>_<name>/migration.sql
    ```
-   (Check `prisma migrate diff --help` if a flag name differs in 7.10.)
+   (If earlier schema changes are uncommitted, use the schema as of the last applied migration instead of `HEAD`.)
 3. **Inspect the SQL.** Delete any statement that drops or alters objects Prisma doesn't model: the `user_profile_id_auth_users_fkey` FK, CHECK constraints, RLS policies, `ENABLE ROW LEVEL SECURITY`. The file must contain only plain SQL (no box-drawing characters or notices).
 4. Append to the same file: CHECK constraints for the new tables, `ALTER TABLE … ENABLE ROW LEVEL SECURITY`, and owner policies (copy the pattern in `prisma/migrations/20261130130100_security/migration.sql`). App-provided reference rows with `user_id IS NULL` get an extra `FOR SELECT TO authenticated USING (user_id IS NULL OR user_id = (select auth.uid()))` policy.
 5. **Do NOT apply it** (`migrate deploy`/`dev`/`db push` are forbidden for implementers). The lead reviews and applies it. Run `./node_modules/.bin/prisma validate` and `pnpm db:generate`.

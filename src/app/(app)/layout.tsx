@@ -1,7 +1,7 @@
 import { AppShell } from "@/components/pulse/app-shell";
-import { requireUser } from "@/lib/auth";
+import { requireOnboardedUser } from "@/lib/get-ctx";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
-  const user = await requireUser();
+  const user = await requireOnboardedUser();
   return <AppShell email={user.email}>{children}</AppShell>;
 }

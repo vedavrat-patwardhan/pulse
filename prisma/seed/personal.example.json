@@ -1,0 +1,38 @@
+{
+  "profile": {
+    "displayName": "Alex",
+    "birthDate": "1990-01-15",
+    "heightCm": 175,
+    "goals": ["Build strength", "Improve sleep"],
+    "lifestyle": {
+      "deskHoursMin": 6,
+      "deskHoursMax": 8,
+      "stepsTypical": 6000,
+      "preferredWorkoutTime": "morning",
+      "maxTrainingMin": 90
+    },
+    "dietPattern": "vegetarian",
+    "dietNotes": "Example note",
+    "exerciseConsiderations": "Example note"
+  },
+  "body": {
+    "metrics": { "weightKg": 75, "bodyFatPct": 20, "restingHrBpm": 62 },
+    "measurements": { "unit": "cm", "waistNavel": 85, "chest": 98 }
+  },
+  "routine": {
+    "timezone": "Asia/Kolkata",
+    "wakeMinute": 360,
+    "bedMinute": 1380,
+    "sleepTargetMinMin": 420,
+    "sleepTargetMaxMin": 480
+  },
+  "nutrition": {
+    "kcalTarget": 2200,
+    "proteinMinG": 110,
+    "proteinMaxG": 140,
+    "fatMinG": 55,
+    "fatMaxG": 80,
+    "fibreTargetG": 30,
+    "waterTargetMl": 2500
+  }
+}

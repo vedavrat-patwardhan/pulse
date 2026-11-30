@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { redirectWithCookies, updateSession } from "@/lib/supabase/proxy";
 
-const APP_PREFIXES = ["/today", "/plan", "/train", "/nutrition", "/insights", "/me"];
+const APP_PREFIXES = ["/onboarding", "/today", "/plan", "/train", "/nutrition", "/insights", "/me"];
 
 function isAppRoute(pathname: string): boolean {
   return APP_PREFIXES.some((p) => pathname === p || pathname.startsWith(`${p}/`));

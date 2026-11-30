@@ -1,0 +1,95 @@
+import { z } from "zod";
+import { localDateSchema } from "@/lib/local-date";
+import { ROUTINE_CATEGORIES } from "@/modules/routine/domain/categories";
+
+const uuid = z.uuid();
+const baseVersion = z.number().int().min(1);
+const minute = z.number().int().min(0).max(2879);
+const reason = z.enum(["late_wake", "overran", "manual"]);
+
+export const activityRefSchema = z.object({ id: uuid, baseVersion });
+export type ActivityRefInput = z.input<typeof activityRefSchema>;
+
+export const skipActivitySchema = activityRefSchema.extend({ reason: z.string().trim().max(200).optional() });
+export type SkipActivityInput = z.input<typeof skipActivitySchema>;
+
+export const completeNowSchema = activityRefSchema.extend({
+  durationMin: z.number().int().min(1).max(1440).optional(),
+});
+export type CompleteNowInput = z.input<typeof completeNowSchema>;
+
+export const rescheduleActivitySchema = activityRefSchema.extend({
+  startMinute: minute,
+  endMinute: minute,
+  reason: reason.default("manual"),
+});
+export type RescheduleActivityInput = z.input<typeof rescheduleActivitySchema>;
+
+export const correctActivityTimesSchema = activityRefSchema
+  .extend({
+    actualStartAt: z.coerce.date().optional(),
+    actualEndAt: z.coerce.date().optional(),
+    durationMin: z.number().int().min(0).max(1440).optional(),
+  })
+  .refine((v) => v.actualStartAt || v.actualEndAt || v.durationMin !== undefined, {
+    message: "Provide a start, an end or a duration to correct",
+  });
+export type CorrectActivityTimesInput = z.input<typeof correctActivityTimesSchema>;
+
+export const previewShiftSchema = z.object({
+  localDate: localDateSchema,
+  anchorMinute: minute.optional(),
+  deltaMin: z.number().int().min(-720).max(720),
+});
+export type PreviewShiftInput = z.input<typeof previewShiftSchema>;
+
+export const applyShiftSchema = z.object({
+  localDate: localDateSchema,
+  reason: reason.default("manual"),
+  moves: z
+    .array(z.object({ id: uuid, baseVersion, toStart: minute, toEnd: minute }))
+    .min(1)
+    .max(100)
+    .refine((m) => new Set(m.map((x) => x.id)).size === m.length, "Each activity can be moved once"),
+});
+export type ApplyShiftInput = z.input<typeof applyShiftSchema>;
+
+export const undoShiftSchema = z.object({ batchId: uuid });
+export type UndoShiftInput = z.input<typeof undoShiftSchema>;
+
+export const addActivitySchema = z
+  .object({
+    localDate: localDateSchema,
+    title: z.string().trim().min(1).max(120),
+    category: z.enum(ROUTINE_CATEGORIES),
+    startMinute: minute,
+    endMinute: minute,
+    isFixed: z.boolean().default(false),
+    isOptional: z.boolean().default(false),
+    description: z.string().trim().max(1000).nullable().optional(),
+  })
+  .refine((v) => v.endMinute > v.startMinute, { message: "End must be after start", path: ["endMinute"] });
+export type AddActivityInput = z.input<typeof addActivitySchema>;
+
+export const updateActivitySchema = z.object({
+  id: uuid,
+  baseVersion,
+  patch: z
+    .object({
+      title: z.string().trim().min(1).max(120),
+      description: z.string().trim().max(1000).nullable(),
+      notes: z.string().trim().max(2000).nullable(),
+      category: z.enum(ROUTINE_CATEGORIES),
+      isOptional: z.boolean(),
+      isFixed: z.boolean(),
+    })
+    .partial()
+    .strict(),
+});
+export type UpdateActivityInput = z.input<typeof updateActivitySchema>;
+
+export const deleteActivitySchema = activityRefSchema;
+export type DeleteActivityInput = z.input<typeof deleteActivitySchema>;
+
+export const applyTemplateToDaySchema = z.object({ localDate: localDateSchema, templateId: uuid });
+export type ApplyTemplateToDayInput = z.input<typeof applyTemplateToDaySchema>;
