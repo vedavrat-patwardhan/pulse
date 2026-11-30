@@ -122,6 +122,36 @@ describe("sync engine", () => {
     engine.dispose();
   });
 
+  it("stamps ops with the server session user and quarantines the previous account's ops", async () => {
+    const { engine, store, calls } = setup(okHandler("u2"));
+    await store.setMeta("userId", "u1");
+    await store.setMeta("lastSyncAt", 123);
+    await store.putOps([
+      { opId: "old-1", name: "water.log", entity: "water_log", kind: "create", payload: { id: "x" }, createdAt: 1, userId: "u1", attempts: 0, status: "pending", lastError: null, nextAttemptAt: 0 },
+      { opId: "old-null", name: "water.log", entity: "water_log", kind: "create", payload: { id: "y" }, createdAt: 2, userId: null, attempts: 0, status: "pending", lastError: null, nextAttemptAt: 0 },
+    ]);
+    await engine.setSessionUser("u2");
+    const mine = await engine.enqueue("water.log", { id: "new", amountMl: 250 });
+    expect(mine.userId).toBe("u2");
+    expect(await store.getMeta("userId")).toBe("u2");
+    expect(await store.getMeta("lastSyncAt")).toBeNull();
+    expect(engine.getSnapshot().ops.find((o) => o.opId === "old-null")?.userId).toBe("u1");
+    await engine.flush();
+    const post = calls.find((c) => c.init?.method === "POST")!;
+    expect((JSON.parse(String(post.init!.body)).ops as { opId: string }[]).map((o) => o.opId)).toEqual([mine.opId]);
+    expect(engine.getSnapshot().status).toMatchObject({ foreign: 2, pending: 0 });
+    engine.dispose();
+  });
+
+  it("adopts unowned ops on a first sign-in without quarantine", async () => {
+    const { engine, store } = setup(okHandler("u1"), { isOnline: () => false });
+    await store.putOps([{ opId: "o", name: "water.log", entity: "water_log", kind: "create", payload: {}, createdAt: 1, userId: null, attempts: 0, status: "pending", lastError: null, nextAttemptAt: 0 }]);
+    await engine.setSessionUser("u1");
+    expect(engine.getSnapshot().ops[0]!.userId).toBe("u1");
+    expect(engine.getSnapshot().status.foreign).toBe(0);
+    engine.dispose();
+  });
+
   it("flags a signed-out session without losing anything", async () => {
     const { engine } = setup(() => json({ error: "unauthorized" }, 401));
     await engine.init();

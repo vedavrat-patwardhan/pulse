@@ -25,14 +25,34 @@ export async function GET() {
   return Response.json({ userId: user.id });
 }
 
+const MAX_SYNC_BODY_BYTES = 1024 * 1024;
+
+/** CSRF guard: JSON only, and the browser must say the request is same-origin. */
+function checkSyncRequest(request: Request): Response | null {
+  if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) {
+    return Response.json({ error: "unsupported media type" }, { status: 415 });
+  }
+  const origin = request.headers.get("origin");
+  const sameOrigin = origin ? origin === new URL(request.url).origin : request.headers.get("sec-fetch-site") === "same-origin";
+  if (!sameOrigin) return Response.json({ error: "forbidden" }, { status: 403 });
+  return null;
+}
+
 /** Applies a batch of offline ops in order. Each is idempotent by opId (see modules/sync). */
 export async function POST(request: Request) {
+  const rejected = checkSyncRequest(request);
+  if (rejected) return rejected;
   const ctx = await routeCtx();
   if (!ctx) return UNSIGNED();
 
+  if (Number(request.headers.get("content-length") ?? 0) > MAX_SYNC_BODY_BYTES) {
+    return Response.json({ error: "payload too large" }, { status: 413 });
+  }
   let body: unknown;
   try {
-    body = await request.json();
+    const text = await request.text();
+    if (text.length > MAX_SYNC_BODY_BYTES) return Response.json({ error: "payload too large" }, { status: 413 });
+    body = JSON.parse(text);
   } catch {
     return Response.json({ error: "invalid json" }, { status: 400 });
   }

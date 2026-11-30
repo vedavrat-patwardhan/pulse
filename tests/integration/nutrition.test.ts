@@ -265,6 +265,21 @@ describe.skipIf(!hasDb)("nutrition module", () => {
       await expect(n.toggleFavourite(B, { foodId: id })).rejects.toMatchObject({ code: "NOT_FOUND" });
     });
 
+    it("never loads another user's custom servings on a shared food", async () => {
+      const row = await t.db.foodServing.create({
+        data: { foodId: roti.id, userId: A.userId, label: "A private serving", grams: 77 },
+      });
+      try {
+        const forA = (await n.foodsByIds(A, [roti.id]))[0];
+        const forB = (await n.foodsByIds(B, [roti.id]))[0];
+        expect(forA.servings.map((s) => s.label)).toContain("A private serving");
+        expect(forB.servings.map((s) => s.label)).not.toContain("A private serving");
+        expect(forB.servings.length).toBeGreaterThan(0);
+      } finally {
+        await t.db.foodServing.delete({ where: { id: row.id } });
+      }
+    });
+
     it("sees app foods by alias, favourites app foods per user, and soft-deletes own foods", async () => {
       const hits = await n.searchFoods(B, { q: "dahi" });
       expect(hits.some((h) => h.name === "Curd (dahi)" && !h.isOwn)).toBe(true);

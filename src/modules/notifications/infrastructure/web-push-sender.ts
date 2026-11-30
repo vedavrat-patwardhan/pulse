@@ -21,7 +21,7 @@ export async function sendPush(target: PushTarget, n: Pick<ReminderNotification,
     await webpush.sendNotification(
       { endpoint: target.endpoint, keys: { p256dh: target.p256dh, auth: target.auth } },
       JSON.stringify({ title: n.title, body: n.body, tag: n.tag, url: n.url }),
-      { TTL: 15 * 60, urgency: "normal" },
+      { TTL: 15 * 60, urgency: "normal", timeout: 5000 },
     );
     return { ok: true };
   } catch (err) {

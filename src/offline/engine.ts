@@ -1,6 +1,6 @@
 import type { OpName, OpResult, SyncResponse } from "@/modules/sync/envelope";
 import { OP_DEFS } from "@/modules/sync/envelope";
-import { BATCH_SIZE, applyResults, failAttempt, isForeign, resetForRetry, selectBatch, sortOps, toEnvelope } from "./queue";
+import { BATCH_SIZE, applyResults, failAttempt, isForeign, reconcileSession, resetForRetry, selectBatch, sortOps, toEnvelope } from "./queue";
 import { MemoryStore, type OfflineStore } from "./storage";
 import { INITIAL_STATUS, computeStatus } from "./status";
 import type { QueuedOp, SyncStatus } from "./types";
@@ -46,6 +46,9 @@ export class SyncEngine {
   private deviceId: string | null = null;
   private userId: string | null = null;
   private ready = false;
+  /** Server-verified user of the current page session (from the app layout). */
+  private sessionUser: string | null = null;
+  private sessionPromise: Promise<void> | null = null;
   private initPromise: Promise<void> | null = null;
   private listeners = new Set<() => void>();
   private snapshot: EngineSnapshot;
@@ -103,6 +106,35 @@ export class SyncEngine {
     return this.initPromise;
   }
 
+  /**
+   * Called with the user the server verified for this page. Ops are stamped with this id (never the
+   * stored meta). If the device last belonged to someone else, the meta resets and the old ops are quarantined.
+   */
+  setSessionUser(userId: string): Promise<void> {
+    this.sessionUser = userId;
+    const p = (async () => {
+      await this.init();
+      await this.reconcile();
+    })();
+    this.sessionPromise = p;
+    return p;
+  }
+
+  private async reconcile() {
+    const session = this.sessionUser;
+    if (!session || this.userId === session) return;
+    const r = reconcileSession(this.ops, this.userId, session);
+    if (r.updates.length) await this.commit(r.updates, []);
+    this.userId = session;
+    await this.store.setMeta("userId", session);
+    if (r.mismatch) {
+      this.lastSyncAt = null;
+      await this.store.setMeta("lastSyncAt", null);
+    }
+    this.authRequired = false;
+    this.emit();
+  }
+
   setOnline(online: boolean) {
     if (this.online === online) return;
     this.online = online;
@@ -131,6 +163,7 @@ export class SyncEngine {
 
   async enqueue(name: OpName, payload: Record<string, unknown>): Promise<QueuedOp> {
     await this.init();
+    await this.sessionPromise;
     const def = OP_DEFS[name];
     const baseVersion = typeof payload.baseVersion === "number" ? payload.baseVersion : undefined;
     const op: QueuedOp = {
@@ -218,6 +251,7 @@ export class SyncEngine {
   /** Sends everything that is due. Safe to call any time: single-flight per tab and across tabs. */
   async flush(): Promise<void> {
     await this.init();
+    await this.sessionPromise;
     if (this.syncing || !this.online) return;
     this.syncing = true;
     this.emit();
@@ -257,6 +291,7 @@ export class SyncEngine {
     if (!res.ok) return false;
     const { userId } = (await res.json()) as { userId: string };
     this.authRequired = false;
+    if (this.sessionUser && userId !== this.sessionUser) return false; // the cookie changed under this page: reload first
     if (this.userId !== userId) {
       this.userId = userId;
       await this.store.setMeta("userId", userId);

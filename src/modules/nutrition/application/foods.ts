@@ -48,7 +48,7 @@ export async function searchFoods(ctx: Ctx, input: SearchFoodsInput): Promise<Fo
   if (hits.length === 0) return [];
   const ids = hits.map((h) => h.id);
   const [rows, favs, recent] = await Promise.all([
-    db.foodItem.findMany({ where: { id: { in: ids }, ...visibleFoodWhere(ctx.userId) }, include: foodInclude }),
+    db.foodItem.findMany({ where: { id: { in: ids }, ...visibleFoodWhere(ctx.userId) }, include: foodInclude(ctx.userId) }),
     favouriteIds(db, ctx.userId, ids),
     db.mealEntry.groupBy({
       by: ["foodId"],
@@ -90,7 +90,7 @@ export async function recentFoods(ctx: Ctx, input: LimitInput = {}): Promise<Foo
   const ids = recent.map((r) => r.foodId).filter((x): x is string => x !== null);
   if (ids.length === 0) return [];
   const [rows, favs] = await Promise.all([
-    db.foodItem.findMany({ where: { id: { in: ids }, ...visibleFoodWhere(ctx.userId) }, include: foodInclude }),
+    db.foodItem.findMany({ where: { id: { in: ids }, ...visibleFoodWhere(ctx.userId) }, include: foodInclude(ctx.userId) }),
     favouriteIds(db, ctx.userId, ids),
   ]);
   const byId = new Map(rows.map((r) => [r.id, r]));
@@ -105,7 +105,7 @@ export async function listFavourites(ctx: Ctx): Promise<FoodView[]> {
   const favs = await db.foodFavourite.findMany({
     where: { userId: ctx.userId, food: visibleFoodWhere(ctx.userId) },
     orderBy: { createdAt: "desc" },
-    include: { food: { include: foodInclude } },
+    include: { food: { include: foodInclude(ctx.userId) } },
   });
   const set = new Set(favs.map((f) => f.foodId));
   return favs.map((f) => toFoodView(f.food, ctx.userId, set));
@@ -130,7 +130,7 @@ export async function foodsByIds(ctx: Ctx, ids: string[]): Promise<FoodView[]> {
   const unique = [...new Set(ids)].slice(0, 60);
   if (unique.length === 0) return [];
   const [rows, favs] = await Promise.all([
-    db.foodItem.findMany({ where: { id: { in: unique }, deletedAt: null, OR: [{ userId: null }, { userId: ctx.userId }] }, include: foodInclude }),
+    db.foodItem.findMany({ where: { id: { in: unique }, deletedAt: null, OR: [{ userId: null }, { userId: ctx.userId }] }, include: foodInclude(ctx.userId) }),
     favouriteIds(db, ctx.userId, unique),
   ]);
   return rows.map((r) => toFoodView(r, ctx.userId, favs));
@@ -141,7 +141,7 @@ export async function listCustomFoods(ctx: Ctx): Promise<FoodView[]> {
     db.foodItem.findMany({
       where: { userId: ctx.userId, deletedAt: null },
       orderBy: { name: "asc" },
-      include: foodInclude,
+      include: foodInclude(ctx.userId),
     }),
     favouriteIds(db, ctx.userId),
   ]);
@@ -150,7 +150,7 @@ export async function listCustomFoods(ctx: Ctx): Promise<FoodView[]> {
 
 export async function createCustomFood(ctx: Ctx, input: CreateCustomFoodInput): Promise<FoodView> {
   const data = createCustomFoodSchema.parse(input);
-  const existing = await db.foodItem.findUnique({ where: { id: data.id }, include: foodInclude });
+  const existing = await db.foodItem.findUnique({ where: { id: data.id }, include: foodInclude(ctx.userId) });
   if (existing) {
     if (existing.userId !== ctx.userId) throw new NotFoundError("Food");
     return toFoodView(existing, ctx.userId, await favouriteIds(db, ctx.userId, [existing.id]));
@@ -193,7 +193,7 @@ export async function createCustomFood(ctx: Ctx, input: CreateCustomFoodInput): 
 }
 
 async function loadOwnFood(userId: string, id: string, baseVersion: number) {
-  const row = await db.foodItem.findFirst({ where: { id, userId, deletedAt: null }, include: foodInclude });
+  const row = await db.foodItem.findFirst({ where: { id, userId, deletedAt: null }, include: foodInclude(userId) });
   if (!row) throw new NotFoundError("Food");
   if (row.version !== baseVersion) throw new ConflictError("FoodItem", id, row.version);
   return row;

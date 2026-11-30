@@ -10,11 +10,16 @@ const inputClass =
 
 type Mode = "signin" | "signup";
 
-export function LoginForm({ next }: { next: string }) {
+export function LoginForm({ next, deleted = false }: { next: string; deleted?: boolean }) {
   const [mode, setMode] = useState<Mode>("signin");
 
   return (
     <div className="w-full">
+      {deleted && (
+        <p role="status" className="mb-6 rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+          Your account and data have been deleted. Take care.
+        </p>
+      )}
       <SegmentedControl
         label="Sign in or create an account"
         size="lg"

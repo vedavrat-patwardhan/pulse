@@ -2,7 +2,7 @@ import { ZodError } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import type { Ctx } from "@/lib/context";
 import { db } from "@/lib/db";
-import { ConflictError, InvalidInputError, InvalidTransitionError, NotFoundError } from "@/lib/errors";
+import { ConflictError, InvalidInputError, InvalidTransitionError, NotFoundError, mapDbError } from "@/lib/errors";
 import type { OpEnvelope, OpResult } from "../envelope";
 import { getOpDef } from "./registry";
 import { loadSnapshot } from "./snapshot";
@@ -109,7 +109,7 @@ async function applyOne(ctx: Ctx, op: OpEnvelope): Promise<OpResult> {
       ]);
       return { opId: op.opId, status: "conflict", conflictId: op.opId };
     }
-    const reason = rejectionOf(err);
+    const reason = rejectionOf(mapDbError(err));
     if (reason !== null) {
       await record(ctx, op, def.entity, op.opId, "rejected", null);
       return { opId: op.opId, status: "rejected", error: reason };

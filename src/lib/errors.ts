@@ -39,3 +39,17 @@ export class InvalidInputError extends Error {
     this.name = "InvalidInputError";
   }
 }
+
+/** Prisma unique-constraint violation (duck-typed so this file stays dependency-free). */
+export function isUniqueViolation(err: unknown): boolean {
+  return typeof err === "object" && err !== null && (err as { code?: unknown }).code === "P2002";
+}
+
+/**
+ * A unique violation on a client-supplied id means the id already belongs to someone else (our own
+ * rows are found first and replayed idempotently), so it is "not found" for this caller, never a 500
+ * or an endless client retry. Any other error passes through unchanged.
+ */
+export function mapDbError(err: unknown): unknown {
+  return isUniqueViolation(err) ? new NotFoundError("Item") : err;
+}

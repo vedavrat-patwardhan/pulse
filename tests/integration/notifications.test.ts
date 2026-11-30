@@ -120,7 +120,7 @@ describe.skipIf(!hasDb)("notifications module", () => {
   const sub = (endpoint: string) => ({ endpoint, keys: { p256dh: "p256dh-key", auth: "auth-key" }, userAgent: "vitest" });
 
   it("re-binds a push subscription to whoever saves it last", async () => {
-    const endpoint = `https://push.example.test/${crypto.randomUUID()}`;
+    const endpoint = `https://fcm.googleapis.com/fcm/send/${crypto.randomUUID()}`;
     await n.savePushSubscription(A, sub(endpoint));
     await n.savePushSubscription(B, sub(endpoint));
     const rows = await t.db.pushSubscription.findMany({ where: { endpoint } });
@@ -129,6 +129,32 @@ describe.skipIf(!hasDb)("notifications module", () => {
     expect((await n.deletePushSubscription(A, { endpoint })).removed).toBe(0);
     expect((await n.deletePushSubscription(B, { endpoint })).removed).toBe(1);
     await expect(n.savePushSubscription(A, { ...sub("http://insecure.test/x") })).rejects.toThrow();
+    await expect(n.savePushSubscription(A, sub("https://169.254.169.254/x"))).rejects.toThrow();
+    await expect(n.savePushSubscription(A, sub("https://evil.example.com/x"))).rejects.toThrow();
+  });
+
+  it("keeps at most 10 subscriptions per user, evicting the oldest", async () => {
+    await t.db.pushSubscription.deleteMany({ where: { userId: B.userId } });
+    const eps = Array.from({ length: 11 }, (_, i) => `https://fcm.googleapis.com/fcm/send/cap-${i}-${crypto.randomUUID()}`);
+    for (const e of eps) await n.savePushSubscription(B, sub(e));
+    const rows = await t.db.pushSubscription.findMany({ where: { userId: B.userId } });
+    expect(rows).toHaveLength(10);
+    expect(rows.map((r) => r.endpoint)).not.toContain(eps[0]);
+    expect(rows.map((r) => r.endpoint)).toContain(eps[10]);
+    await t.db.pushSubscription.deleteMany({ where: { userId: B.userId } });
+  });
+
+  it("drops a subscription after 5 failed deliveries and sends with a timeout", async () => {
+    const endpoint = `https://fcm.googleapis.com/fcm/send/dead-${crypto.randomUUID()}`;
+    await n.savePushSubscription(A, sub(endpoint));
+    await t.db.pushSubscription.update({ where: { endpoint }, data: { failedCount: 4 } });
+    sendNotification.mockRejectedValue(Object.assign(new Error("boom"), { statusCode: 500 }));
+    const { pushToSubscriptions } = await import("@/modules/notifications/application/dispatch");
+    const row = await t.db.pushSubscription.findUniqueOrThrow({ where: { endpoint } });
+    const res = await pushToSubscriptions(A.userId, [row], { title: "t", body: "b", tag: "x", url: "/today" });
+    expect(res.failed).toBe(1);
+    expect(sendNotification.mock.calls[0]?.[2]).toMatchObject({ timeout: 5000 });
+    expect(await t.db.pushSubscription.findUnique({ where: { endpoint } })).toBeNull();
   });
 
   it("runReminderTick sends, marks lastSentAt, and prunes gone subscriptions", async () => {
@@ -136,8 +162,8 @@ describe.skipIf(!hasDb)("notifications module", () => {
     const tick = await t.db.reminderRule.findMany({ where: { userId: A.userId } });
     await t.db.reminderRule.deleteMany({ where: { userId: A.userId, id: { in: tick.map((r) => r.id) } } });
     const rule = await n.createRule(A, { kind: "check_in", schedule: fixed(12 * 60), respectQuietHours: false });
-    const good = `https://push.example.test/good-${crypto.randomUUID()}`;
-    const gone = `https://push.example.test/gone-${crypto.randomUUID()}`;
+    const good = `https://fcm.googleapis.com/fcm/send/good-${crypto.randomUUID()}`;
+    const gone = `https://fcm.googleapis.com/fcm/send/gone-${crypto.randomUUID()}`;
     await n.savePushSubscription(A, sub(good));
     await n.savePushSubscription(A, sub(gone));
     sendNotification.mockImplementation(async (s: { endpoint: string }) => {
@@ -165,7 +191,7 @@ describe.skipIf(!hasDb)("notifications module", () => {
   });
 
   it("one failing device or user never aborts the tick", async () => {
-    const endpoint = `https://push.example.test/flaky-${crypto.randomUUID()}`;
+    const endpoint = `https://fcm.googleapis.com/fcm/send/flaky-${crypto.randomUUID()}`;
     await n.savePushSubscription(B, sub(endpoint));
     await t.db.reminderRule.create({
       data: { id: crypto.randomUUID(), userId: B.userId, kind: "check_in", schedule: fixed(13 * 60), respectQuietHours: false },
@@ -176,11 +202,36 @@ describe.skipIf(!hasDb)("notifications module", () => {
     expect(row.failedCount).toBeGreaterThanOrEqual(1);
   });
 
+  it("a user with an invalid stored timezone never fails the batch", async () => {
+    await t.db.userSettings.update({ where: { userId: B.userId }, data: { timezone: "Not/AZone" } });
+    try {
+      await n.savePushSubscription(B, sub(`https://fcm.googleapis.com/fcm/send/tz-${crypto.randomUUID()}`));
+      await t.db.reminderRule.create({
+        data: { id: crypto.randomUUID(), userId: B.userId, kind: "check_in", schedule: fixed(14 * 60), respectQuietHours: false },
+      });
+      sendNotification.mockResolvedValue({});
+      const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+      await expect(n.runReminderTick(new Date("2026-12-01T08:31:00Z"), { userIds: both() })).resolves.toMatchObject({ userErrors: 0 });
+      err.mockRestore();
+    } finally {
+      await t.db.userSettings.update({ where: { userId: B.userId }, data: { timezone: B.tz } });
+    }
+  });
+
   it("sendTestNotification needs a device and reports delivery", async () => {
     await t.db.pushSubscription.deleteMany({ where: { userId: A.userId } });
     await expect(n.sendTestNotification(A)).rejects.toBeInstanceOf(errors.InvalidInputError);
-    await n.savePushSubscription(A, sub(`https://push.example.test/t-${crypto.randomUUID()}`));
+    await n.savePushSubscription(A, sub(`https://fcm.googleapis.com/fcm/send/t-${crypto.randomUUID()}`));
     sendNotification.mockResolvedValue({});
     expect((await n.sendTestNotification(A)).sent).toBe(1);
+  });
+
+  it("rate-limits test notifications to 3 per 10 minutes", async () => {
+    await t.db.pushSubscription.deleteMany({ where: { userId: B.userId } });
+    await t.db.rateLimitWindow.deleteMany({ where: { key: `push-test:${B.userId}` } });
+    await n.savePushSubscription(B, sub(`https://fcm.googleapis.com/fcm/send/rl-${crypto.randomUUID()}`));
+    sendNotification.mockResolvedValue({});
+    for (let i = 0; i < 3; i++) expect((await n.sendTestNotification(B)).sent).toBe(1);
+    await expect(n.sendTestNotification(B)).rejects.toBeInstanceOf(errors.InvalidInputError);
   });
 });

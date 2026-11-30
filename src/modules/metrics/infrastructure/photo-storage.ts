@@ -40,3 +40,21 @@ export async function removeObject(path: string): Promise<void> {
   const { error } = await bucket().remove([path]);
   if (error) throw new Error(`Could not remove the photo: ${error.message}`);
 }
+
+/** Removes every object under `photos/{userId}/` (list + remove, paginated). Used by account deletion. */
+export async function removeAllUserPhotos(userId: string): Promise<number> {
+  const folder = `photos/${userId}`;
+  const b = bucket();
+  let removed = 0;
+  // Removing shifts the listing, so always re-list from the start until the folder is empty.
+  for (let page = 0; page < 1000; page++) {
+    const { data, error } = await b.list(folder, { limit: 100, offset: 0 });
+    if (error) throw new Error(`Could not list photos: ${error.message}`);
+    const names = (data ?? []).filter((o) => o.name && o.id).map((o) => `${folder}/${o.name}`);
+    if (names.length === 0) return removed;
+    const res = await b.remove(names);
+    if (res.error) throw new Error(`Could not remove photos: ${res.error.message}`);
+    removed += names.length;
+  }
+  throw new Error("Too many photos to remove in one pass.");
+}

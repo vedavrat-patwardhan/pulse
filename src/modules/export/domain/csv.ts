@@ -12,9 +12,16 @@ export function cellText(value: unknown): string {
   return JSON.stringify(value);
 }
 
-/** Quotes a cell when it holds a comma, quote, CR or LF; doubles embedded quotes. */
+/** Spreadsheet formula triggers (CSV injection). */
+const FORMULA_START = /^[=+\-@\t\r]/;
+
+/**
+ * Quotes a cell when it holds a comma, quote, CR or LF; doubles embedded quotes. String values that a
+ * spreadsheet could read as a formula get a leading `'`; real numbers (including negatives) are untouched.
+ */
 export function escapeCsvCell(value: unknown): string {
-  const text = cellText(value);
+  let text = cellText(value);
+  if (typeof value === "string" && FORMULA_START.test(text)) text = `'${text}`;
   return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 

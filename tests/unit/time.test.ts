@@ -100,3 +100,16 @@ describe("durationMinutes", () => {
     expect(durationMinutes(start, end, 2 * 3_600_000)).toBe(0);
   });
 });
+
+describe("isValidTimeZone / safeTimeZone", () => {
+  it("accepts IANA zones and rejects junk", async () => {
+    const { isValidTimeZone, safeTimeZone } = await import("@/lib/time");
+    expect(isValidTimeZone("Asia/Kolkata")).toBe(true);
+    expect(isValidTimeZone("America/New_York")).toBe(true);
+    expect(isValidTimeZone("Not/AZone")).toBe(false);
+    expect(isValidTimeZone("")).toBe(false);
+    expect(isValidTimeZone(null)).toBe(false);
+    expect(safeTimeZone("Not/AZone")).toBe("Asia/Kolkata");
+    expect(safeTimeZone("Europe/London")).toBe("Europe/London");
+  });
+});

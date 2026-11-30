@@ -38,6 +38,23 @@ export function selectBatch(ops: readonly QueuedOp[], opts: { now: number; userI
   return batch;
 }
 
+/**
+ * Reconciles the queue with the server-verified session user. On a different account than the one
+ * recorded on this device, every unowned op is pinned to the previous account so it stays quarantined
+ * (shown as "from another account", never sent). On a first sign-in, unowned ops are adopted.
+ */
+export function reconcileSession(
+  ops: readonly QueuedOp[],
+  storedUserId: string | null,
+  sessionUserId: string,
+): { mismatch: boolean; updates: QueuedOp[] } {
+  if (storedUserId === sessionUserId) return { mismatch: false, updates: [] };
+  if (storedUserId === null) {
+    return { mismatch: false, updates: ops.filter((o) => o.userId === null).map((o) => ({ ...o, userId: sessionUserId })) };
+  }
+  return { mismatch: true, updates: ops.filter((o) => o.userId === null).map((o) => ({ ...o, userId: storedUserId })) };
+}
+
 export function toEnvelope(op: QueuedOp, deviceId: string): OpEnvelope {
   return {
     opId: op.opId,

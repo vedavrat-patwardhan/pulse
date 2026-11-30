@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import { ConflictError, InvalidInputError, NotFoundError } from "@/lib/errors";
 import { fromDbDate, toDbDate } from "@/lib/local-date";
 import { todayIn } from "@/lib/time";
+import { isOwnPhotoPath } from "../domain/photo-path";
 import { createSignedReadUrls, createSignedUpload, objectExists, PHOTO_BUCKET, removeObject } from "../infrastructure/photo-storage";
 import {
   confirmPhotoSchema,
@@ -79,6 +80,7 @@ export async function confirmPhoto(ctx: Ctx, raw: ConfirmPhotoInput): Promise<Ph
   const input = confirmPhotoSchema.parse(raw);
   const row = await db.progressPhoto.findFirst({ where: { id: input.id, userId: ctx.userId, deletedAt: null } });
   if (!row) throw new NotFoundError("ProgressPhoto");
+  if (!isOwnPhotoPath(ctx.userId, row.id, row.storagePath)) throw new NotFoundError("ProgressPhoto");
   if (!(await objectExists(row.storagePath))) throw new InvalidInputError("The upload didn't finish. Please try again.");
   await db.progressPhoto.updateMany({
     where: { id: row.id, userId: ctx.userId },
@@ -91,11 +93,13 @@ export type PhotoWithUrl = Photo & { url: string | null; urlExpiresAt: string };
 
 /** Confirmed photos, newest first, each with a 60-second signed read URL. Only the caller's rows. */
 export async function listPhotos(ctx: Ctx): Promise<PhotoWithUrl[]> {
-  const rows = await db.progressPhoto.findMany({
-    where: { userId: ctx.userId, deletedAt: null, widthPx: { not: null } },
-    orderBy: { takenAt: "desc" },
-    take: 200,
-  });
+  const rows = (
+    await db.progressPhoto.findMany({
+      where: { userId: ctx.userId, deletedAt: null, widthPx: { not: null } },
+      orderBy: { takenAt: "desc" },
+      take: 200,
+    })
+  ).filter((r) => isOwnPhotoPath(ctx.userId, r.id, r.storagePath)); // never sign a path outside the caller's folder
   const urls = await createSignedReadUrls(rows.map((r) => r.storagePath), PHOTO_URL_TTL_SEC);
   const expires = new Date(Date.now() + PHOTO_URL_TTL_SEC * 1000).toISOString();
   return rows.map((r) => ({ ...toPhoto(r), url: urls.get(r.storagePath) ?? null, urlExpiresAt: expires }));
@@ -113,6 +117,6 @@ export async function deletePhoto(ctx: Ctx, raw: RefInput): Promise<{ id: string
     await tx.progressPhoto.updateMany({ where: { id: before.id, userId: ctx.userId }, data: { deletedAt: new Date(), version: { increment: 1 } } });
     await writeAudit(tx, { userId: ctx.userId, entity: "progress_photo", entityId: before.id, action: "delete", before, actor: "user" });
   });
-  await removeObject(before.storagePath);
+  if (isOwnPhotoPath(ctx.userId, before.id, before.storagePath)) await removeObject(before.storagePath);
   return { id: input.id };
 }

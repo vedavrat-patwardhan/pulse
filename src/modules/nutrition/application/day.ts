@@ -39,7 +39,7 @@ export async function getNutritionDay(ctx: Ctx, input: { localDate: string }): P
         entries: {
           where: { deletedAt: null },
           orderBy: { loggedAt: "asc" },
-          include: { food: { include: foodInclude }, recipe: { select: { name: true } } },
+          include: { food: { include: foodInclude(ctx.userId) }, recipe: { select: { name: true } } },
         },
       },
     }),

@@ -6,13 +6,13 @@ import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-type SearchParams = Promise<{ next?: string }>;
+type SearchParams = Promise<{ next?: string; deleted?: string }>;
 
 // URL data is read inside <Suspense> so the static shell (wordmark) streams instantly.
 async function LoginFormFromParams({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const next = safeNextPath(params.next);
-  return <LoginForm next={next} />;
+  return <LoginForm next={next} deleted={params.deleted === "1"} />;
 }
 
 export default function LoginPage({ searchParams }: { searchParams: SearchParams }) {

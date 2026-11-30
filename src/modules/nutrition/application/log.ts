@@ -103,7 +103,7 @@ export async function logFood(ctx: Ctx, input: LogFoodInput): Promise<{ id: stri
 async function loadEntry(userId: string, id: string, baseVersion?: number) {
   const entry = await db.mealEntry.findFirst({
     where: { id, userId, deletedAt: null },
-    include: { food: { include: foodInclude } },
+    include: { food: { include: foodInclude(userId) } },
   });
   if (!entry) throw new NotFoundError("Entry");
   if (baseVersion !== undefined && entry.version !== baseVersion) throw new ConflictError("MealEntry", id, entry.version);

@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { addDays, fromDbDate, toDbDate } from "@/lib/local-date";
-import { todayIn } from "@/lib/time";
+import { DEFAULT_TZ, isValidTimeZone, todayIn } from "@/lib/time";
 import { quietHoursFromSettings } from "../domain/quiet-settings";
 import type { PlannedForDue } from "../domain/types";
 import { toRuleForDue } from "../infrastructure/rules-repository";
@@ -8,7 +8,6 @@ import { pushToSubscriptions } from "./dispatch";
 import { evaluateUser } from "./evaluate";
 
 const BATCH = 50;
-const DEFAULT_TZ = "Asia/Kolkata";
 
 export type TickResult = {
   users: number;
@@ -105,7 +104,12 @@ async function loadBatch(ids: string[], nowUtc: Date) {
 
   const byUser = new Map<string, { tz: string; quietHours: ReturnType<typeof quietHoursFromSettings>; rules: NonNullable<ReturnType<typeof toRuleForDue>>[]; subs: typeof subs; activities: PlannedForDue[] }>();
   for (const s of settings) {
-    byUser.set(s.userId, { tz: s.timezone || DEFAULT_TZ, quietHours: quietHoursFromSettings(s), rules: [], subs: [], activities: [] });
+    let tz = s.timezone || DEFAULT_TZ;
+    if (!isValidTimeZone(tz)) {
+      console.error("[reminders] invalid timezone, using default", s.userId);
+      tz = DEFAULT_TZ;
+    }
+    byUser.set(s.userId, { tz, quietHours: quietHoursFromSettings(s), rules: [], subs: [], activities: [] });
   }
   for (const r of rules) {
     const rule = toRuleForDue(r);
@@ -114,8 +118,13 @@ async function loadBatch(ids: string[], nowUtc: Date) {
   for (const s of subs) byUser.get(s.userId)?.subs.push(s);
   for (const a of activities) {
     const u = byUser.get(a.userId);
-    if (u && fromDbDate(a.dailyPlan.localDate) === todayIn(u.tz, nowUtc)) {
-      u.activities.push({ category: a.category, plannedStartMinute: a.plannedStartMinute, title: a.title });
+    if (!u) continue;
+    try {
+      if (fromDbDate(a.dailyPlan.localDate) === todayIn(u.tz, nowUtc)) {
+        u.activities.push({ category: a.category, plannedStartMinute: a.plannedStartMinute, title: a.title });
+      }
+    } catch (err) {
+      console.error("[reminders] could not compute local day", err instanceof Error ? err.name : "error");
     }
   }
   return byUser;

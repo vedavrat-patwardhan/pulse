@@ -24,4 +24,17 @@ describe("toActionResult", () => {
     expect(r).toMatchObject({ ok: false, code: "invalid" });
     expect((r as { error: string }).error).toMatch(/^a: /);
   });
+
+  it("maps a Prisma unique violation (P2002) on a client id to not_found, never a 500", async () => {
+    const p2002 = Object.assign(new Error("Unique constraint failed"), { code: "P2002" });
+    expect(await toActionResult(async () => { throw p2002; })).toMatchObject({ ok: false, code: "not_found" });
+  });
+
+  it("mapDbError only rewrites P2002", async () => {
+    const { mapDbError, NotFoundError } = await import("@/lib/errors");
+    expect(mapDbError(Object.assign(new Error("x"), { code: "P2002" }))).toBeInstanceOf(NotFoundError);
+    const other = Object.assign(new Error("x"), { code: "P2003" });
+    expect(mapDbError(other)).toBe(other);
+    expect(mapDbError("boom")).toBe("boom");
+  });
 });

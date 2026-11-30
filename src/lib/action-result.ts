@@ -1,6 +1,6 @@
 import { unstable_rethrow } from "next/navigation";
 import { ZodError } from "zod";
-import { ConflictError, InvalidInputError, InvalidTransitionError, NotFoundError } from "@/lib/errors";
+import { ConflictError, InvalidInputError, InvalidTransitionError, NotFoundError, mapDbError } from "@/lib/errors";
 
 export type ActionErrorCode = "conflict" | "invalid" | "not_found";
 
@@ -15,7 +15,8 @@ export type ActionResult<T> =
 export async function toActionResult<T>(fn: () => Promise<T>): Promise<ActionResult<T>> {
   try {
     return { ok: true, data: await fn() };
-  } catch (err) {
+  } catch (raw) {
+    const err = mapDbError(raw);
     if (err instanceof ConflictError) {
       return { ok: false, code: "conflict", error: "This was changed somewhere else. Refresh and try again." };
     }

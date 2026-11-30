@@ -10,5 +10,8 @@ export async function POST(request: NextRequest) {
   const supabase = await createSupabaseServerClient();
   await supabase.auth.signOut();
   // 303 so the browser follows with GET.
-  return NextResponse.redirect(new URL("/login", request.url), 303);
+  const res = NextResponse.redirect(new URL("/login", request.url), 303);
+  // Shared devices: drop cached pages and local storage (IndexedDB) for this origin.
+  res.headers.set("Clear-Site-Data", '"cache", "storage"');
+  return res;
 }

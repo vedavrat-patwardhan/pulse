@@ -5,8 +5,10 @@ import { PageHeader } from "@/components/page-header";
 import { getMeSummary } from "@/components/pulse/me/me-data";
 import { profileLine, sleepRowSummary, stepsRowSummary } from "@/components/pulse/me/me-logic";
 import { LinkRow, MeSection } from "@/components/pulse/me/me-rows";
+import { DeleteAccount } from "@/components/pulse/me/delete-account";
 import { MeSettings } from "@/components/pulse/me/me-settings";
 import { MeSkeleton } from "@/components/pulse/me/me-skeleton";
+import { SignOutButton } from "@/components/pulse/sign-out-button";
 import { getAppCtx } from "@/lib/get-ctx";
 
 export const metadata: Metadata = { title: "Me", robots: { index: false, follow: false } };
@@ -48,19 +50,18 @@ async function MeContent() {
       </MeSection>
 
       <MeSection title="Account">
-        <form action="/auth/signout" method="post" className="py-3">
-          <button
-            type="submit"
-            className="inline-flex h-11 items-center rounded-md border border-border bg-card px-4 text-sm font-medium outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            Sign out
-          </button>
-        </form>
+        <SignOutButton />
         <p className="border-t border-border py-3 text-[12.5px] leading-relaxed text-muted-foreground">
           About PULSE: a personal planning and tracking tool. It is not medical advice. Talk to a doctor or other qualified professional before
           changing your training, diet or sleep, or if something worries you.
         </p>
       </MeSection>
+
+      {ctx.email && (
+        <MeSection title="Danger zone">
+          <DeleteAccount email={ctx.email} />
+        </MeSection>
+      )}
     </div>
   );
 }

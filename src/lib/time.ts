@@ -14,6 +14,22 @@ function parseDate(date: string): [number, number, number] {
 
 const pad = (n: number) => String(n).padStart(2, "0");
 
+export const DEFAULT_TZ = "Asia/Kolkata";
+
+/** True when `tz` is an IANA zone the runtime understands (Intl accepts it and TZDate yields a real date). */
+export function isValidTimeZone(tz: unknown): tz is string {
+  if (typeof tz !== "string" || tz.length === 0 || tz.length > 64) return false;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz });
+    return !Number.isNaN(new TZDate(0, tz).getTime());
+  } catch {
+    return false;
+  }
+}
+
+/** `tz` when valid, else the app default. */
+export const safeTimeZone = (tz: unknown): string => (isValidTimeZone(tz) ? tz : DEFAULT_TZ);
+
 /** Today's local date in `tz` as "YYYY-MM-DD". */
 export function todayIn(tz: string, now: Date = new Date()): string {
   const d = new TZDate(now.getTime(), tz);

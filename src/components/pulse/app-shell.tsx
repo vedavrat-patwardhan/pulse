@@ -6,6 +6,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Avatar } from "@/components/avatar";
 import { Sidebar, type SidebarItem } from "@/components/sidebar";
 import { Toaster } from "@/components/toast-stack";
+import { SessionUserProvider } from "@/offline/session-user";
 import { ReminderTicker } from "./notifications/reminder-ticker";
 import { BottomTabs } from "./bottom-tabs";
 import { ConnectionStatus } from "./connection-status";
@@ -38,7 +39,7 @@ function Brand() {
   );
 }
 
-export function AppShell({ email, children }: { email: string | null; children: React.ReactNode }) {
+export function AppShell({ email, userId, children }: { email: string | null; userId: string; children: React.ReactNode }) {
   const pathname = usePathname();
   const tablet = useSyncExternalStore(
     subscribeTablet,
@@ -50,6 +51,7 @@ export function AppShell({ email, children }: { email: string | null; children: 
   const collapsed = manual && manual.tablet === tablet ? manual.value : tablet;
 
   return (
+    <SessionUserProvider userId={userId}>
     <Sidebar
       className="h-dvh max-md:[&>aside]:hidden"
       label="Primary"
@@ -105,5 +107,6 @@ export function AppShell({ email, children }: { email: string | null; children: 
       {/* In-app reminder fallback while PULSE is open (devices without push). */}
       <ReminderTicker />
     </Sidebar>
+    </SessionUserProvider>
   );
 }

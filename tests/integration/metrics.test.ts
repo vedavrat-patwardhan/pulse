@@ -131,6 +131,16 @@ describe.skipIf(!hasDb)("metrics module", () => {
       expect(row.deletedAt).not.toBeNull();
     });
 
+    it("never signs or removes a stored path outside the caller's folder", async () => {
+      const id = randomUUID();
+      await t.db.progressPhoto.create({
+        data: { id, userId: A.userId, storagePath: `photos/${B.userId}/${randomUUID()}.png`, takenAt: new Date(), localDate: new Date("2026-12-07T00:00:00Z"), pose: "front", bytes: 10, widthPx: 1, heightPx: 1 },
+      });
+      expect(await m.listPhotos(A)).toEqual([]);
+      await expect(m.confirmPhoto(A, { id, widthPx: 1, heightPx: 1 })).rejects.toBeInstanceOf(errors.NotFoundError);
+      await expect(m.deletePhoto(A, { id })).resolves.toEqual({ id }); // row goes, the foreign object is left alone
+    });
+
     it("rejects bad types and oversize files; a user's path never leaks into another's folder", async () => {
       await expect(m.createPhotoUpload(A, { id: randomUUID(), contentType: "image/gif" as never, bytes: 10 })).rejects.toThrow();
       await expect(m.createPhotoUpload(A, { id: randomUUID(), contentType: "image/jpeg", bytes: 11 * 1024 * 1024 })).rejects.toThrow();

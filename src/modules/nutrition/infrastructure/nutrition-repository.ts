@@ -4,11 +4,16 @@ import type { ServingView, FoodView } from "../types";
 
 type Tx = Prisma.TransactionClient;
 
-export const foodInclude = {
-  servings: { orderBy: [{ isDefault: "desc" }, { grams: "asc" }] },
-} satisfies Prisma.FoodItemInclude;
+/** Servings visible to the caller: app servings (user_id NULL) or their own, never another user's. */
+export const foodInclude = (userId: string) =>
+  ({
+    servings: {
+      where: { OR: [{ userId: null }, { userId }] },
+      orderBy: [{ isDefault: "desc" }, { grams: "asc" }],
+    },
+  }) satisfies Prisma.FoodItemInclude;
 
-export type FoodRow = Prisma.FoodItemGetPayload<{ include: typeof foodInclude }>;
+export type FoodRow = Prisma.FoodItemGetPayload<{ include: ReturnType<typeof foodInclude> }>;
 
 /** App foods (user_id NULL) or the user's own; never someone else's. */
 export const visibleFoodWhere = (userId: string): Prisma.FoodItemWhereInput => ({
@@ -54,7 +59,7 @@ export async function findVisibleFoods(tx: Tx, userId: string, ids: string[]): P
   if (unique.length === 0) return new Map();
   const rows = await tx.foodItem.findMany({
     where: { id: { in: unique }, ...visibleFoodWhere(userId) },
-    include: foodInclude,
+    include: foodInclude(userId),
   });
   return new Map(rows.map((r) => [r.id, r]));
 }

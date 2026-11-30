@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidTimeZone } from "@/lib/time";
 import { localDateSchema } from "@/lib/local-date";
 
 // Onboarding steps (docs/02): profile -> body -> routine & sleep -> nutrition & water ->
@@ -10,14 +11,7 @@ const num = (min: number, max: number) => z.number().min(min).max(max).nullable(
 const int = (min: number, max: number) => z.number().int().min(min).max(max).nullable().optional();
 const text = (max: number) => z.string().trim().max(max).nullable().optional();
 
-const timezoneSchema = z.string().refine((tz) => {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}, "Unknown IANA timezone");
+const timezoneSchema = z.string().refine(isValidTimeZone, "Unknown IANA timezone");
 
 export const lifestyleSchema = z.object({
   deskHoursMin: num(0, 24),

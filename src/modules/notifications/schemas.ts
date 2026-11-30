@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isAllowedPushEndpoint } from "./domain/push-endpoint";
 import { reminderKindSchema, scheduleSchema } from "./domain/types";
 
 export const createRuleSchema = z.object({
@@ -35,7 +36,7 @@ export const quietHoursSchema = z.object({
 export type QuietHoursInput = z.input<typeof quietHoursSchema>;
 
 export const savePushSubscriptionSchema = z.object({
-  endpoint: z.url().max(2048).refine((u) => u.startsWith("https://"), "Push endpoints must be https."),
+  endpoint: z.url().max(2048).refine(isAllowedPushEndpoint, "Unsupported push service."),
   keys: z.object({ p256dh: z.string().min(1).max(512), auth: z.string().min(1).max(256) }),
   userAgent: z.string().max(512).nullish(),
 });

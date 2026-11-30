@@ -1,16 +1,10 @@
 import { z } from "zod";
+import { isValidTimeZone } from "@/lib/time";
 
 const minuteOfDay = z.number().int().min(0).max(2879);
 const target = z.number().int().min(0).nullable();
 
-const timezone = z.string().refine((tz) => {
-  try {
-    new Intl.DateTimeFormat("en", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}, "Unknown IANA timezone");
+const timezone = z.string().refine(isValidTimeZone, "Unknown IANA timezone");
 
 /** Editable settings fields. Strict: unknown keys (userId, version, ...) are rejected. */
 export const settingsPatchSchema = z

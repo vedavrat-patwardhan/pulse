@@ -1,5 +1,6 @@
 import { writeAudit } from "@/lib/audit";
 import { db } from "@/lib/db";
+import { MAX_SUBSCRIPTION_FAILURES } from "../domain/push-endpoint";
 import type { ReminderNotification } from "../domain/types";
 import { sendPush } from "../infrastructure/web-push-sender";
 
@@ -34,6 +35,8 @@ export async function pushToSubscriptions(
       } else {
         failed++;
         await db.pushSubscription.updateMany({ where: { id: sub.id, userId }, data: { failedCount: { increment: 1 } } });
+        // A device that keeps failing is dead weight: drop it (it re-subscribes when the app next opens).
+        await db.pushSubscription.deleteMany({ where: { id: sub.id, userId, failedCount: { gte: MAX_SUBSCRIPTION_FAILURES } } });
       }
     } catch (err) {
       console.error("[reminders] could not record push outcome", err instanceof Error ? err.name : "error");

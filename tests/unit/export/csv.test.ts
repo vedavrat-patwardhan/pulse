@@ -42,3 +42,20 @@ describe("csvLine", () => {
     expect((CSV_BOM + csvLine(["id"])).charCodeAt(0)).toBe(0xfeff);
   });
 });
+
+describe("CSV injection", () => {
+  it("prefixes string cells that start with a formula character", () => {
+    expect(escapeCsvCell("=SUM(A1)")).toBe("'=SUM(A1)");
+    expect(escapeCsvCell("+1")).toBe("'+1");
+    expect(escapeCsvCell("-1+2")).toBe("'-1+2");
+    expect(escapeCsvCell("@cmd")).toBe("'@cmd");
+    expect(escapeCsvCell("\tx")).toBe("'\tx");
+    expect(escapeCsvCell('=HYPERLINK("http://x","y")')).toBe(`"'=HYPERLINK(""http://x"",""y"")"`);
+  });
+  it("leaves numbers, dates and ordinary text alone", () => {
+    expect(escapeCsvCell(-12.5)).toBe("-12.5");
+    expect(escapeCsvCell(new Date("2026-12-01T00:00:00Z"))).toBe("2026-12-01T00:00:00.000Z");
+    expect(escapeCsvCell("morning = good")).toBe("morning = good");
+    expect(escapeCsvCell("")).toBe("");
+  });
+});

@@ -6,6 +6,7 @@ import {
   type DeletePushSubscriptionInput,
   type SavePushSubscriptionInput,
 } from "../schemas";
+import { MAX_SUBSCRIPTIONS_PER_USER } from "../domain/push-endpoint";
 
 /**
  * Upserts by endpoint. A browser endpoint belongs to one device, so if someone else signs in
@@ -20,10 +21,20 @@ export async function savePushSubscription(ctx: Ctx, raw: SavePushSubscriptionIn
     userAgent: input.userAgent ?? null,
     failedCount: 0,
   };
-  await db.pushSubscription.upsert({
-    where: { endpoint: input.endpoint },
-    create: { endpoint: input.endpoint, ...data },
-    update: data,
+  await db.$transaction(async (tx) => {
+    await tx.pushSubscription.upsert({
+      where: { endpoint: input.endpoint },
+      create: { endpoint: input.endpoint, ...data },
+      update: data,
+    });
+    // Cap devices per user: keep the newest, evict the oldest.
+    const keep = await tx.pushSubscription.findMany({
+      where: { userId: ctx.userId },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      take: MAX_SUBSCRIPTIONS_PER_USER,
+      select: { id: true },
+    });
+    await tx.pushSubscription.deleteMany({ where: { userId: ctx.userId, id: { notIn: keep.map((k) => k.id) } } });
   });
   return { saved: true };
 }
