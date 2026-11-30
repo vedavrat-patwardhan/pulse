@@ -201,6 +201,19 @@ model UserProfile {
   meals                    Meal[]
   mealEntries              MealEntry[]
   waterLogs                WaterLog[]
+  sleepLogs                SleepLog[]
+  checkIns                 DailyCheckIn[]
+  painLogs                 PainLog[]
+  progressPhotos           ProgressPhoto[]
+  stepLogs                 StepLog[]
+  assessmentSchedules      AssessmentSchedule[]
+  fitnessAssessments       FitnessAssessment[]
+  assessmentResults        AssessmentResult[]
+  dailySummaries           DailySummary[]
+  reminderRules            ReminderRule[]
+  pushSubscriptions        PushSubscription[]
+  apiTokens                ApiToken[]
+  apiAccessLogs            ApiAccessLog[]
 
   @@map("user_profile")
 }
@@ -633,11 +646,12 @@ model TrainingPlan {
   createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user             UserProfile       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  phases           TrainingPhase[]
-  weekRows         TrainingWeek[]
-  sessionTemplates SessionTemplate[]
-  sessions         TrainingSession[]
+  user                UserProfile          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phases              TrainingPhase[]
+  weekRows            TrainingWeek[]
+  sessionTemplates    SessionTemplate[]
+  sessions            TrainingSession[]
+  assessmentSchedules AssessmentSchedule[]
 
   @@index([userId, status])
   @@map("training_plan")
@@ -795,6 +809,7 @@ model TrainingSession {
   intervals         RunInterval[]
   personalRecords   PersonalRecord[]
   plannedActivities PlannedActivity[]
+  painLogs          PainLog[]
 
   @@index([userId, localDate])
   @@index([userId, kind, startedAt])
@@ -1163,4 +1178,378 @@ model WaterLog {
 
   @@index([userId, localDate])
   @@map("water_log")
+}
+
+// ===========================================================================
+// Phase 5: Sleep, recovery, pain, photos, steps
+// ===========================================================================
+
+enum PainSide {
+  left
+  right
+  both
+  na
+
+  @@map("pain_side")
+}
+
+enum PainType {
+  sharp
+  dull
+  ache
+  burning
+  tightness
+  tingling
+  other
+
+  @@map("pain_type")
+}
+
+enum PainTrigger {
+  run
+  gym
+  yoga
+  sitting
+  walking
+  other
+
+  @@map("pain_trigger")
+}
+
+enum PhotoPose {
+  front
+  side
+  back
+  other
+
+  @@map("photo_pose")
+}
+
+model SleepLog {
+  id           String    @id @db.Uuid
+  userId       String    @map("user_id") @db.Uuid
+  /// The local date the user woke up on (sleep belongs to the wake date).
+  wakeDate     DateTime  @map("wake_date") @db.Date
+  bedtimeAt    DateTime  @map("bedtime_at") @db.Timestamptz(6)
+  sleepOnsetAt DateTime? @map("sleep_onset_at") @db.Timestamptz(6)
+  wakeAt       DateTime  @map("wake_at") @db.Timestamptz(6)
+  outOfBedAt   DateTime? @map("out_of_bed_at") @db.Timestamptz(6)
+  awakenings   Int?
+  /// 1–5, null = not rated.
+  quality      Int?
+  /// Derived on write: (onset ?? bedtime) → wake, minutes.
+  durationMin  Int       @map("duration_min")
+  source       String    @default("manual")
+  externalId   String?   @map("external_id")
+  notes        String?
+  version      Int       @default(1)
+  deletedAt    DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, wakeDate])
+  @@map("sleep_log")
+}
+
+model DailyCheckIn {
+  id          String    @id @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  localDate   DateTime  @map("local_date") @db.Date
+  /// Each 1–5; null = skipped (missing, not zero).
+  energy      Int?
+  mood        Int?
+  stress      Int?
+  soreness    Int?
+  fatigue     Int?
+  motivation  Int?
+  recovery    Int?
+  notes       String?
+  checkedInAt DateTime  @map("checked_in_at") @db.Timestamptz(6)
+  version     Int       @default(1)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, localDate])
+  @@map("daily_check_in")
+}
+
+model PainLog {
+  id                String       @id @db.Uuid
+  userId            String       @map("user_id") @db.Uuid
+  occurredAt        DateTime     @map("occurred_at") @db.Timestamptz(6)
+  localDate         DateTime     @map("local_date") @db.Date
+  /// neck, shoulder, upper_back, lower_back, elbow, wrist, hip, glute, hamstring, quad, knee, shin, calf, ankle, foot_arch, heel, other
+  bodyArea          String       @map("body_area")
+  side              PainSide     @default(na)
+  /// 0–10
+  intensity         Int
+  type              PainType
+  trigger           PainTrigger?
+  trainingSessionId String?      @map("training_session_id") @db.Uuid
+  durationMin       Int?         @map("duration_min")
+  affectsMovement   Boolean      @default(false) @map("affects_movement")
+  resolvedAt        DateTime?    @map("resolved_at") @db.Timestamptz(6)
+  notes             String?
+  version           Int          @default(1)
+  deletedAt         DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user            UserProfile      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  trainingSession TrainingSession? @relation(fields: [trainingSessionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, bodyArea, occurredAt])
+  @@index([userId, localDate])
+  @@map("pain_log")
+}
+
+model ProgressPhoto {
+  id          String    @id @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  /// photos/{userId}/{id}.jpg in the private "progress-photos" bucket.
+  storagePath String    @unique @map("storage_path")
+  takenAt     DateTime  @map("taken_at") @db.Timestamptz(6)
+  localDate   DateTime  @map("local_date") @db.Date
+  pose        PhotoPose @default(front)
+  widthPx     Int?      @map("width_px")
+  heightPx    Int?      @map("height_px")
+  bytes       Int?
+  notes       String?
+  version     Int       @default(1)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, localDate])
+  @@map("progress_photo")
+}
+
+model StepLog {
+  id             String    @id @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  localDate      DateTime  @map("local_date") @db.Date
+  steps          Int
+  activeMinutes  Int?      @map("active_minutes")
+  walkingMinutes Int?      @map("walking_minutes")
+  /// manual | device:<name> | import
+  source         String    @default("manual")
+  notes          String?
+  version        Int       @default(1)
+  deletedAt      DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, localDate, source])
+  @@map("step_log")
+}
+
+// ===========================================================================
+// Phase 6: Assessments + daily summary cache
+// ===========================================================================
+
+model AssessmentSchedule {
+  id         String   @id @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  planId     String?  @map("plan_id") @db.Uuid
+  /// 0 = baseline, then 4, 8, 12, 16
+  weekNumber Int      @map("week_number")
+  dueDate    DateTime @map("due_date") @db.Date
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user        UserProfile         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan        TrainingPlan?       @relation(fields: [planId], references: [id], onDelete: Cascade)
+  assessments FitnessAssessment[]
+
+  @@unique([userId, planId, weekNumber])
+  @@map("assessment_schedule")
+}
+
+model FitnessAssessment {
+  id          String    @id @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  scheduleId  String?   @map("schedule_id") @db.Uuid
+  performedAt DateTime  @map("performed_at") @db.Timestamptz(6)
+  localDate   DateTime  @map("local_date") @db.Date
+  /// { timeOfDay, fasted, surface, footwear, notes }
+  conditions  Json?
+  notes       String?
+  version     Int       @default(1)
+  deletedAt   DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user     UserProfile         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  schedule AssessmentSchedule? @relation(fields: [scheduleId], references: [id], onDelete: SetNull)
+  results  AssessmentResult[]
+
+  @@index([userId, localDate])
+  @@map("fitness_assessment")
+}
+
+model AssessmentResult {
+  id           String   @id @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  assessmentId String   @map("assessment_id") @db.Uuid
+  /// six_min_walk_m | sit_to_stand_30s | incline_pushups | plank_sec | custom:<key>
+  test         String
+  value        Float
+  unit         String
+  notes        String?
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user       UserProfile       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assessment FitnessAssessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+
+  @@unique([assessmentId, test])
+  @@index([userId, test])
+  @@map("assessment_result")
+}
+
+/// Derived, rebuildable per-day aggregates (null = missing data, never 0-for-missing).
+model DailySummary {
+  userId           String   @map("user_id") @db.Uuid
+  localDate        DateTime @map("local_date") @db.Date
+  plannedCount     Int      @default(0) @map("planned_count")
+  completedCount   Int      @default(0) @map("completed_count")
+  skippedCount     Int      @default(0) @map("skipped_count")
+  kcal             Float?
+  proteinG         Float?   @map("protein_g")
+  carbsG           Float?   @map("carbs_g")
+  fatG             Float?   @map("fat_g")
+  fibreG           Float?   @map("fibre_g")
+  waterMl          Int?     @map("water_ml")
+  sleepMin         Int?     @map("sleep_min")
+  steps            Int?
+  trainingMin      Int?     @map("training_min")
+  trainingVolumeKg Float?   @map("training_volume_kg")
+  runDistanceM     Float?   @map("run_distance_m")
+  runDurationSec   Int?     @map("run_duration_sec")
+  checkInAvg       Float?   @map("check_in_avg")
+  weightKg         Float?   @map("weight_kg")
+  painMax          Int?     @map("pain_max")
+  computedAt       DateTime @default(now()) @map("computed_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, localDate])
+  @@map("daily_summary")
+}
+
+// ===========================================================================
+// Phase 7: Notifications, API access, rate limiting
+// ===========================================================================
+
+enum ReminderKind {
+  wake
+  workout
+  meal
+  water
+  walk
+  mobility
+  eye_rest
+  movement
+  sleep
+  check_in
+  assessment
+
+  @@map("reminder_kind")
+}
+
+model ReminderRule {
+  id                String       @id @db.Uuid
+  userId            String       @map("user_id") @db.Uuid
+  kind              ReminderKind
+  enabled           Boolean      @default(true)
+  /// { type: "fixed", minute } | { type: "interval", everyMin, fromMinute, toMinute, weekdays? } | { type: "activity", category, offsetMin }
+  schedule          Json
+  respectQuietHours Boolean      @default(true) @map("respect_quiet_hours")
+  snoozedUntil      DateTime?    @map("snoozed_until") @db.Timestamptz(6)
+  lastSentAt        DateTime?    @map("last_sent_at") @db.Timestamptz(6)
+  version           Int          @default(1)
+  deletedAt         DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, enabled])
+  @@map("reminder_rule")
+}
+
+model PushSubscription {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  endpoint      String    @unique
+  p256dh        String
+  auth          String
+  userAgent     String?   @map("user_agent")
+  lastSuccessAt DateTime? @map("last_success_at") @db.Timestamptz(6)
+  failedCount   Int       @default(0) @map("failed_count")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("push_subscription")
+}
+
+model ApiToken {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  name          String
+  /// First characters of the token, shown in the UI.
+  prefix        String
+  /// SHA-256 of the full token; the token itself is never stored.
+  tokenHash     String    @unique @map("token_hash")
+  scopes        String[]
+  expiresAt     DateTime? @map("expires_at") @db.Timestamptz(6)
+  lastUsedAt    DateTime? @map("last_used_at") @db.Timestamptz(6)
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  rotatedFromId String?   @map("rotated_from_id") @db.Uuid
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user       UserProfile    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessLogs ApiAccessLog[]
+
+  @@index([userId])
+  @@map("api_token")
+}
+
+model ApiAccessLog {
+  id      String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId  String   @map("user_id") @db.Uuid
+  tokenId String   @map("token_id") @db.Uuid
+  route   String
+  status  Int
+  ipHash  String?  @map("ip_hash")
+  at      DateTime @default(now()) @db.Timestamptz(6)
+
+  user  UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  token ApiToken    @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+
+  @@index([userId, at])
+  @@index([tokenId, at])
+  @@map("api_access_log")
+}
+
+model RateLimitWindow {
+  key         String
+  windowStart DateTime @map("window_start") @db.Timestamptz(6)
+  count       Int      @default(0)
+
+  @@id([key, windowStart])
+  @@map("rate_limit_window")
 }
