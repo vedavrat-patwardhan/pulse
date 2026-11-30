@@ -38,7 +38,7 @@ const isActivityOp = (op: QueuedOp) => ACTIVITY_OPS.has(op.name);
 function withPending(list: ActivityView[], pending: QueuedOp[]): ActivityView[] {
   return pending.reduce((acc, op) => {
     const id = String(op.payload.id);
-    const at = new Date(op.createdAt);
+    const at = new Date(typeof op.payload.at === "string" ? op.payload.at : op.createdAt);
     const kind = op.name.slice("activity.".length) as "start" | "pause" | "resume" | "complete" | "completeNow" | "skip" | "reopen";
     const action: OptimisticAction =
       kind === "completeNow" ? { kind, durationMin: typeof op.payload.durationMin === "number" ? op.payload.durationMin : undefined } : { kind };
@@ -104,6 +104,8 @@ export function useActivityOps(activities: ActivityView[]): { activities: Activi
 
   const ops = useMemo<ActivityOps>(() => {
     const ref = (a: ActivityView) => ({ id: a.id, baseVersion: a.version });
+    // Transitions carry the tap time so a replay after syncing keeps the real time.
+    const tref = (a: ActivityView) => ({ ...ref(a), at: new Date().toISOString() });
     // Online: the server action. Offline (or behind queued work): saved on this device, synced later.
     const queued = <I extends { id: string; baseVersion: number }>(
       name: "activity.start" | "activity.pause" | "activity.resume" | "activity.complete" | "activity.completeNow" | "activity.skip" | "activity.reopen",
@@ -113,16 +115,16 @@ export function useActivityOps(activities: ActivityView[]): { activities: Activi
     const opt = (a: ActivityView, action: OptimisticAction): OptimisticEvent => ({ id: a.id, action });
     return {
       pending,
-      start: (a) => run(opt(a, { kind: "start" }), () => queued("activity.start", ref(a), startActivityAction)),
-      pause: (a) => run(opt(a, { kind: "pause" }), () => queued("activity.pause", ref(a), pauseActivityAction)),
-      resume: (a) => run(opt(a, { kind: "resume" }), () => queued("activity.resume", ref(a), resumeActivityAction)),
-      complete: (a) => run(opt(a, { kind: "complete" }), () => queued("activity.complete", ref(a), completeActivityAction)),
+      start: (a) => run(opt(a, { kind: "start" }), () => queued("activity.start", tref(a), startActivityAction)),
+      pause: (a) => run(opt(a, { kind: "pause" }), () => queued("activity.pause", tref(a), pauseActivityAction)),
+      resume: (a) => run(opt(a, { kind: "resume" }), () => queued("activity.resume", tref(a), resumeActivityAction)),
+      complete: (a) => run(opt(a, { kind: "complete" }), () => queued("activity.complete", tref(a), completeActivityAction)),
       completeNow: (a, durationMin) =>
         run(opt(a, { kind: "completeNow", durationMin }), () =>
-          queued("activity.completeNow", { ...ref(a), ...(durationMin !== undefined ? { durationMin } : {}) }, completeNowAction),
+          queued("activity.completeNow", { ...tref(a), ...(durationMin !== undefined ? { durationMin } : {}) }, completeNowAction),
         ),
-      skip: (a) => run(opt(a, { kind: "skip" }), () => queued("activity.skip", ref(a), skipActivityAction)),
-      reopen: (a) => run(opt(a, { kind: "reopen" }), () => queued("activity.reopen", ref(a), reopenActivityAction)),
+      skip: (a) => run(opt(a, { kind: "skip" }), () => queued("activity.skip", tref(a), skipActivityAction)),
+      reopen: (a) => run(opt(a, { kind: "reopen" }), () => queued("activity.reopen", tref(a), reopenActivityAction)),
       reschedule: (a, startMinute, endMinute) =>
         run(opt(a, { kind: "reschedule", startMinute, endMinute }), () =>
           rescheduleActivityTodayAction({ ...ref(a), startMinute, endMinute, reason: "manual" }),

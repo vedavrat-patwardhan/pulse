@@ -1,4 +1,5 @@
 import type { Prisma } from "@/generated/prisma/client";
+import { resolveAt } from "@/lib/at";
 import type { Ctx } from "@/lib/context";
 import { db } from "@/lib/db";
 import { ConflictError, NotFoundError } from "@/lib/errors";
@@ -16,9 +17,9 @@ const TX_OPTIONS = { timeout: 20_000, maxWait: 10_000 } as const;
  * event, tagged `catchUp` so it can be told apart from a live completion.
  */
 export async function resolveOverdue(ctx: Ctx, rawInput: ResolveOverdueInput) {
-  const { localDate, items } = resolveOverdueSchema.parse(rawInput);
+  const { localDate, items, at } = resolveOverdueSchema.parse(rawInput);
   return db.$transaction(async (tx) => {
-    const now = new Date();
+    const now = resolveAt(at);
     const dayStart = localDayBounds(localDate, ctx.tz).start;
     const rows = await tx.plannedActivity.findMany({
       where: { userId: ctx.userId, id: { in: items.map((i) => i.id) }, deletedAt: null },

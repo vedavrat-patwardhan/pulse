@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { atSchema } from "@/lib/at";
 import { localDateSchema } from "@/lib/local-date";
 import { ROUTINE_CATEGORIES } from "@/modules/routine/domain/categories";
 
@@ -10,10 +11,14 @@ const reason = z.enum(["late_wake", "overran", "manual"]);
 export const activityRefSchema = z.object({ id: uuid, baseVersion });
 export type ActivityRefInput = z.input<typeof activityRefSchema>;
 
-export const skipActivitySchema = activityRefSchema.extend({ reason: z.string().trim().max(200).optional() });
+/** Activity transition input: `at` is the client-captured time of the tap (bounded, default now). */
+export const transitionRefSchema = activityRefSchema.extend({ at: atSchema });
+export type TransitionRefInput = z.input<typeof transitionRefSchema>;
+
+export const skipActivitySchema = transitionRefSchema.extend({ reason: z.string().trim().max(200).optional() });
 export type SkipActivityInput = z.input<typeof skipActivitySchema>;
 
-export const completeNowSchema = activityRefSchema.extend({
+export const completeNowSchema = transitionRefSchema.extend({
   durationMin: z.number().int().min(1).max(1440).optional(),
 });
 export type CompleteNowInput = z.input<typeof completeNowSchema>;
@@ -56,6 +61,7 @@ export type ApplyShiftInput = z.input<typeof applyShiftSchema>;
 
 export const resolveOverdueSchema = z.object({
   localDate: localDateSchema,
+  at: atSchema,
   items: z
     .array(z.object({ id: uuid, baseVersion, action: z.enum(["done", "skip"]) }))
     .min(1)

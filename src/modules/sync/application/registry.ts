@@ -1,7 +1,6 @@
 import type { z } from "zod";
 import type { Ctx } from "@/lib/context";
 import {
-  activityRefSchema,
   completeActivity,
   completeNow,
   completeNowSchema,
@@ -11,6 +10,7 @@ import {
   skipActivity,
   skipActivitySchema,
   startActivity,
+  transitionRefSchema,
 } from "@/modules/day";
 import { addMeasurement, addMeasurementSchema, addMetric, addMetricSchema } from "@/modules/metrics";
 import {
@@ -78,13 +78,13 @@ export const REGISTRY: Record<OpName, OpDef> = {
   "food.log": def("food.log", logFoodSchema, logFood),
   "food.updateQuantity": def("food.updateQuantity", updateEntryQuantitySchema, updateEntryQuantity),
   "food.delete": def("food.delete", deleteEntrySchema, deleteEntry),
-  "activity.start": activity("activity.start", activityRefSchema, startActivity),
-  "activity.pause": activity("activity.pause", activityRefSchema, pauseActivity),
-  "activity.resume": activity("activity.resume", activityRefSchema, resumeActivity),
-  "activity.complete": activity("activity.complete", activityRefSchema, completeActivity),
+  "activity.start": activity("activity.start", transitionRefSchema, startActivity),
+  "activity.pause": activity("activity.pause", transitionRefSchema, pauseActivity),
+  "activity.resume": activity("activity.resume", transitionRefSchema, resumeActivity),
+  "activity.complete": activity("activity.complete", transitionRefSchema, completeActivity),
   "activity.completeNow": activity("activity.completeNow", completeNowSchema, completeNow),
   "activity.skip": activity("activity.skip", skipActivitySchema, skipActivity),
-  "activity.reopen": activity("activity.reopen", activityRefSchema, reopenActivity),
+  "activity.reopen": activity("activity.reopen", transitionRefSchema, reopenActivity),
   "set.log": def("set.log", logSetSchema, logSet, (p, r) => pick(p, "id") ?? pick((r as { set?: unknown })?.set, "id")),
   "set.delete": def("set.delete", deleteSetSchema, deleteSet),
   "session.start": def("session.start", startSessionSchema, startSession),

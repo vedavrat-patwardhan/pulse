@@ -18,7 +18,6 @@ import {
   startActivity,
   undoShift,
   updateActivity,
-  type ActivityRefInput,
   type AddActivityInput,
   type ApplyShiftInput,
   type CompleteNowInput,
@@ -28,22 +27,23 @@ import {
   type RescheduleActivityInput,
   type ResolveOverdueInput,
   type SkipActivityInput,
+  type TransitionRefInput,
   type UndoShiftInput,
   type UpdateActivityInput,
 } from "@/modules/day";
 
 const PATHS = ["/today", "/plan"] as const;
 
-export async function startActivityAction(input: ActivityRefInput) {
+export async function startActivityAction(input: TransitionRefInput) {
   return runAction(PATHS, (ctx) => startActivity(ctx, input));
 }
-export async function pauseActivityAction(input: ActivityRefInput) {
+export async function pauseActivityAction(input: TransitionRefInput) {
   return runAction(PATHS, (ctx) => pauseActivity(ctx, input));
 }
-export async function resumeActivityAction(input: ActivityRefInput) {
+export async function resumeActivityAction(input: TransitionRefInput) {
   return runAction(PATHS, (ctx) => resumeActivity(ctx, input));
 }
-export async function completeActivityAction(input: ActivityRefInput) {
+export async function completeActivityAction(input: TransitionRefInput) {
   return runAction(PATHS, (ctx) => completeActivity(ctx, input));
 }
 export async function completeNowAction(input: CompleteNowInput) {
@@ -52,7 +52,7 @@ export async function completeNowAction(input: CompleteNowInput) {
 export async function skipActivityAction(input: SkipActivityInput) {
   return runAction(PATHS, (ctx) => skipActivity(ctx, input));
 }
-export async function reopenActivityAction(input: ActivityRefInput) {
+export async function reopenActivityAction(input: TransitionRefInput) {
   return runAction(PATHS, (ctx) => reopenActivity(ctx, input));
 }
 export async function rescheduleActivityTodayAction(input: RescheduleActivityInput) {

@@ -217,3 +217,32 @@ describe("reschedule", () => {
     expect(() => reschedule(act(), { ...input, startMinute: 10, endMinute: 3000 })).toThrow(InvalidInputError);
   });
 });
+
+describe("explicit `now` (client-captured time)", () => {
+  it("stamps start, pause accounting and completion from the given instants", () => {
+    const started = transition("start", act(), { now: t("09:00") });
+    expect(started.patch.actualStartAt).toEqual(t("09:00"));
+    expect(started.event.at).toEqual(t("09:00"));
+
+    const running = act({ status: "in_progress", actualStartAt: t("09:00") });
+    const paused = transition("pause", running, { now: t("09:10") });
+    expect(paused.event.at).toEqual(t("09:10"));
+
+    const pausedAct = act({ status: "paused", actualStartAt: t("09:00") });
+    const resumed = transition("resume", pausedAct, { now: t("09:25"), pausedAt: t("09:10") });
+    expect(resumed.patch.pausedMs).toBe(15 * 60_000);
+
+    const done = transition("complete", act({ status: "in_progress", actualStartAt: t("09:00"), pausedMs: 15 * 60_000 }), {
+      now: t("09:45"),
+    });
+    expect(done.patch.actualEndAt).toEqual(t("09:45"));
+    expect(done.patch.actualDurationMin).toBe(30);
+    expect(done.event.at).toEqual(t("09:45"));
+  });
+
+  it("completeNow ends at the given instant", () => {
+    const r = transition("completeNow", act(), { now: t("08:30"), durationMin: 20 });
+    expect(r.patch.actualEndAt).toEqual(t("08:30"));
+    expect(r.patch.actualStartAt).toEqual(t("08:10"));
+  });
+});

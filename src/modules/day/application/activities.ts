@@ -2,6 +2,7 @@ import { uuidv7 } from "uuidv7";
 import type { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
 import type { Ctx } from "@/lib/context";
+import { resolveAt } from "@/lib/at";
 import { db } from "@/lib/db";
 import { ConflictError, InvalidInputError, InvalidTransitionError, NotFoundError } from "@/lib/errors";
 import { fromDbDate } from "@/lib/local-date";
@@ -18,21 +19,21 @@ import {
   type TransitionResult,
 } from "../domain/status";
 import {
-  activityRefSchema,
   addActivitySchema,
   completeNowSchema,
   correctActivityTimesSchema,
   deleteActivitySchema,
   rescheduleActivitySchema,
   skipActivitySchema,
+  transitionRefSchema,
   updateActivitySchema,
-  type ActivityRefInput,
   type AddActivityInput,
   type CompleteNowInput,
   type CorrectActivityTimesInput,
   type DeleteActivityInput,
   type RescheduleActivityInput,
   type SkipActivityInput,
+  type TransitionRefInput,
   type UpdateActivityInput,
 } from "../schemas";
 import { ensurePlan } from "./plan";
@@ -99,11 +100,11 @@ export async function commitTransition(
 async function perform(
   ctx: Ctx,
   action: TransitionAction,
-  input: { id: string; baseVersion: number; reason?: string; durationMin?: number },
+  input: { id: string; baseVersion: number; at?: string; reason?: string; durationMin?: number },
 ) {
   return db.$transaction(async (tx) => {
     const activity = await loadActivity(tx, ctx.userId, input.id, input.baseVersion);
-    const now = new Date();
+    const now = resolveAt(input.at);
     const accountsPause = activity.status === "paused" && (action === "resume" || action === "complete");
     const result = transition(action, activity, {
       now,
@@ -132,20 +133,20 @@ async function perform(
   });
 }
 
-export const startActivity = (ctx: Ctx, input: ActivityRefInput) =>
-  perform(ctx, "start", activityRefSchema.parse(input));
-export const pauseActivity = (ctx: Ctx, input: ActivityRefInput) =>
-  perform(ctx, "pause", activityRefSchema.parse(input));
-export const resumeActivity = (ctx: Ctx, input: ActivityRefInput) =>
-  perform(ctx, "resume", activityRefSchema.parse(input));
-export const completeActivity = (ctx: Ctx, input: ActivityRefInput) =>
-  perform(ctx, "complete", activityRefSchema.parse(input));
+export const startActivity = (ctx: Ctx, input: TransitionRefInput) =>
+  perform(ctx, "start", transitionRefSchema.parse(input));
+export const pauseActivity = (ctx: Ctx, input: TransitionRefInput) =>
+  perform(ctx, "pause", transitionRefSchema.parse(input));
+export const resumeActivity = (ctx: Ctx, input: TransitionRefInput) =>
+  perform(ctx, "resume", transitionRefSchema.parse(input));
+export const completeActivity = (ctx: Ctx, input: TransitionRefInput) =>
+  perform(ctx, "complete", transitionRefSchema.parse(input));
 export const completeNow = (ctx: Ctx, input: CompleteNowInput) =>
   perform(ctx, "completeNow", completeNowSchema.parse(input));
 export const skipActivity = (ctx: Ctx, input: SkipActivityInput) =>
   perform(ctx, "skip", skipActivitySchema.parse(input));
-export const reopenActivity = (ctx: Ctx, input: ActivityRefInput) =>
-  perform(ctx, "reopen", activityRefSchema.parse(input));
+export const reopenActivity = (ctx: Ctx, input: TransitionRefInput) =>
+  perform(ctx, "reopen", transitionRefSchema.parse(input));
 
 export async function rescheduleActivity(ctx: Ctx, rawInput: RescheduleActivityInput) {
   const input = rescheduleActivitySchema.parse(rawInput);

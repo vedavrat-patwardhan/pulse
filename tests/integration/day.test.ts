@@ -105,6 +105,29 @@ describe.skipIf(!hasDb)("day module", () => {
       expect(events.map((e) => e.type)).toEqual(["started", "paused", "resumed", "completed"]);
     });
 
+    it("honours a client `at` for the actual times and rejects out-of-range values", async () => {
+      const a = await find(A, "2026-11-30", "Wind-down");
+      const startAt = new Date(Date.now() - 60 * 60_000).toISOString();
+      const endAt = new Date(Date.now() - 30 * 60_000).toISOString();
+      const started = await day.startActivity(A, { id: a.id, baseVersion: a.version, at: startAt });
+      expect(started.actualStartAt?.toISOString()).toBe(startAt);
+      const done = await day.completeActivity(A, { id: a.id, baseVersion: started.version, at: endAt });
+      expect(done.actualEndAt?.toISOString()).toBe(endAt);
+      expect(done.actualDurationMin).toBe(30);
+      const events = await t.db.activityEvent.findMany({ where: { activityId: a.id }, orderBy: { at: "asc" } });
+      expect(events.map((e) => e.at.toISOString())).toEqual([startAt, endAt]);
+
+      const b = await find(A, "2026-11-30", "Evening check-in");
+      const tooOld = new Date(Date.now() - 49 * 3_600_000).toISOString();
+      const future = new Date(Date.now() + 10 * 60_000).toISOString();
+      await expect(day.startActivity(A, { id: b.id, baseVersion: b.version, at: tooOld })).rejects.toBeInstanceOf(
+        errors.InvalidInputError,
+      );
+      await expect(day.startActivity(A, { id: b.id, baseVersion: b.version, at: future })).rejects.toBeInstanceOf(
+        errors.InvalidInputError,
+      );
+    });
+
     it("rejects stale versions and illegal transitions", async () => {
       const a = await find(A, "2026-11-30", "Lunch");
       const started = await day.startActivity(A, { id: a.id, baseVersion: a.version });

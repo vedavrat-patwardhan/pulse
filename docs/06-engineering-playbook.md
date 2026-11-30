@@ -53,3 +53,4 @@ Read `AGENTS.md` (Next.js 16 has breaking changes; the docs are in `node_modules
 - Remote DB (Singapore): batch reads/writes in a use case, and give interactive transactions `{ timeout: 20000, maxWait: 10000 }` when they touch many rows.
 - After deleting routes, `rm -rf .next` before building (stale generated route types).
 - E2E test account: `E2E_EMAIL` / `E2E_PASSWORD` live in `.env.local` (git-ignored). Use them in Playwright via `process.env`, and never print them.
+- **Any use case that stamps a time must accept an optional client `at` (bounded) so offline replays keep the real time.** Use `atSchema` / `resolveAt(at)` from `@/lib/at` (max 2 min in the future, 48 h in the past, else `InvalidInputError`; default now), pass the result as the domain's `now`, and have the client send `at: new Date().toISOString()` captured at tap time (in the queued payload too).

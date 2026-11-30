@@ -1,6 +1,7 @@
 import { uuidv7 } from "uuidv7";
 import { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
+import { resolveAt } from "@/lib/at";
 import type { Ctx } from "@/lib/context";
 import { db } from "@/lib/db";
 import { ConflictError, InvalidInputError, InvalidTransitionError, NotFoundError } from "@/lib/errors";
@@ -572,7 +573,7 @@ export async function logSet(ctx: Ctx, rawInput: LogSetInput): Promise<{ set: Se
           distanceM: input.distanceM,
           rpe: input.rpe,
           notes: input.notes,
-          completedAt: new Date(),
+          completedAt: resolveAt(input.at),
         },
       });
       let prs: PersonalRecordHit[] = [];
@@ -710,10 +711,11 @@ export async function noteSessionExercise(ctx: Ctx, rawInput: NoteSessionExercis
 // ── Lifecycle ───────────────────────────────────────────────────────────────
 
 async function commitSessionPatch(ctx: Ctx, input: SessionRefInput, action: SessionAction) {
+  const now = resolveAt(input.at);
   const s = await db.trainingSession.findFirst({ where: { id: input.id, userId: ctx.userId, deletedAt: null } });
   if (!s) throw new NotFoundError("TrainingSession");
   if (s.version !== input.baseVersion) throw new ConflictError("TrainingSession", s.id, s.version);
-  const patch: SessionPatch = transitionSession(action, stateOf(s), new Date());
+  const patch: SessionPatch = transitionSession(action, stateOf(s), now);
   const data: Prisma.TrainingSessionUpdateManyMutationInput = { version: { increment: 1 } };
   if (patch.status) data.status = patch.status;
   if (patch.endedAt !== undefined) data.endedAt = patch.endedAt;
@@ -735,14 +737,14 @@ async function sessionState(ctx: Ctx, id: string) {
 export async function pauseSession(ctx: Ctx, raw: SessionRefInput) {
   const input = sessionRefSchema.parse(raw);
   await commitSessionPatch(ctx, input, "pause");
-  await syncActivity(ctx, input.id, (a) => (a.status === "in_progress" ? pauseActivity(ctx, { id: a.id, baseVersion: a.version }) : null));
+  await syncActivity(ctx, input.id, (a) => (a.status === "in_progress" ? pauseActivity(ctx, { id: a.id, baseVersion: a.version, at: input.at }) : null));
   return sessionState(ctx, input.id);
 }
 
 export async function resumeSession(ctx: Ctx, raw: SessionRefInput) {
   const input = sessionRefSchema.parse(raw);
   await commitSessionPatch(ctx, input, "resume");
-  await syncActivity(ctx, input.id, (a) => (a.status === "paused" ? resumeActivity(ctx, { id: a.id, baseVersion: a.version }) : null));
+  await syncActivity(ctx, input.id, (a) => (a.status === "paused" ? resumeActivity(ctx, { id: a.id, baseVersion: a.version, at: input.at }) : null));
   return sessionState(ctx, input.id);
 }
 
@@ -821,7 +823,7 @@ export async function finishSession(ctx: Ctx, rawInput: FinishSessionInput): Pro
   if (s.status === "completed") return getSessionSummary(ctx, s.id); // idempotent retry
   if (s.version !== input.baseVersion) throw new ConflictError("TrainingSession", s.id, s.version);
 
-  const now = new Date();
+  const now = resolveAt(input.at);
   const state = stateOf(s);
   const patch = transitionSession("finish", state, now);
   const ended = { ...state, ...patch };
@@ -872,8 +874,8 @@ export async function finishSession(ctx: Ctx, rawInput: FinishSessionInput): Pro
   );
 
   const synced = await syncActivity(ctx, s.id, (a) => {
-    if (a.status === "in_progress" || a.status === "paused") return completeActivity(ctx, { id: a.id, baseVersion: a.version });
-    if (a.status === "upcoming") return completeNow(ctx, { id: a.id, baseVersion: a.version, durationMin: Math.max(1, Math.round(activeSec / 60)) });
+    if (a.status === "in_progress" || a.status === "paused") return completeActivity(ctx, { id: a.id, baseVersion: a.version, at: input.at });
+    if (a.status === "upcoming") return completeNow(ctx, { id: a.id, baseVersion: a.version, at: input.at, durationMin: Math.max(1, Math.round(activeSec / 60)) });
     return null;
   });
   const linked = await linkedActivity(ctx.userId, s.id);

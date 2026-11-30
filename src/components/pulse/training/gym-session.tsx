@@ -112,10 +112,11 @@ export function GymSession({ session }: { session: SessionView }) {
     primeAudio();
     const timed = isTimed(focus);
     const id = uuidv7();
+    const at = new Date().toISOString();
     const optimistic: PendingSet = {
       id, seId: focus.id, setIndex: focusSets.length, kind: "working",
       reps: timed ? null : draft.reps, weightKg: hasWeight(focus) ? draft.weight : null, durationSec: timed ? draft.dur : null,
-      distanceM: null, rpe: draft.rpe, notes: null, version: 1, completedAt: new Date().toISOString(),
+      distanceM: null, rpe: draft.rpe, notes: null, version: 1, completedAt: at,
     };
     setPending((p) => ({ ...p, [id]: optimistic }));
     setDrafts((d) => {
@@ -125,7 +126,7 @@ export function GymSession({ session }: { session: SessionView }) {
     });
     rest.start(focus.target?.restSec ?? 90);
     const input = {
-      id, sessionExerciseId: focus.id, kind: "working" as const, reps: optimistic.reps, weightKg: optimistic.weightKg, durationSec: optimistic.durationSec, rpe: optimistic.rpe,
+      id, sessionExerciseId: focus.id, kind: "working" as const, reps: optimistic.reps, weightKg: optimistic.weightKg, durationSec: optimistic.durationSec, rpe: optimistic.rpe, at,
     };
     // Offline the set is queued (same id) and shows from `pending` until it syncs; no PR check until then.
     const res = await run(() => mutate({ name: "set.log", payload: input, fallback: { set: optimistic, prs: [] } }, () => logSetAction(input)));

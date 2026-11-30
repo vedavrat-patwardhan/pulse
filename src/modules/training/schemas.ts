@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { atSchema } from "@/lib/at";
 import { localDateSchema } from "@/lib/local-date";
 
 const uuid = z.uuid();
@@ -134,6 +135,7 @@ export const logSetSchema = z
     distanceM: setValues.distanceM.default(null),
     rpe: setValues.rpe.default(null),
     notes: setValues.notes.default(null),
+    at: atSchema,
   })
   .refine((v) => v.reps != null || v.durationSec != null || v.distanceM != null, {
     message: "Enter reps, a duration or a distance",
@@ -159,7 +161,7 @@ export type ReorderSessionExercisesInput = z.input<typeof reorderSessionExercise
 export const noteSessionExerciseSchema = z.object({ sessionExerciseId: uuid, notes: text(500).nullable() });
 export type NoteSessionExerciseInput = z.input<typeof noteSessionExerciseSchema>;
 
-export const sessionRefSchema = z.object({ id: uuid, baseVersion });
+export const sessionRefSchema = z.object({ id: uuid, baseVersion, at: atSchema });
 export type SessionRefInput = z.input<typeof sessionRefSchema>;
 
 const runSchema = z.object({
