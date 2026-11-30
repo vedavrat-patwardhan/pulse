@@ -21,3 +21,6 @@ function build(): BetaTool[] {
 
 let cached: BetaTool[] | undefined;
 export const apiTools = (): BetaTool[] => (cached ??= build());
+
+/** The definitions for `names` only, in the registry's fixed order (identical sets give identical, cacheable prefixes). */
+export const apiToolsNamed = (names: ReadonlySet<string>): BetaTool[] => apiTools().filter((t) => names.has(t.name));

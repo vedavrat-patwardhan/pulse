@@ -7,6 +7,7 @@ import { Avatar } from "@/components/avatar";
 import { Sidebar, type SidebarItem } from "@/components/sidebar";
 import { Toaster } from "@/components/toast-stack";
 import { SessionUserProvider } from "@/offline/session-user";
+import "./install/install-store";
 import { ReminderTicker } from "./notifications/reminder-ticker";
 import { TempoLauncher } from "./tempo/tempo-launcher";
 import { BottomTabs } from "./bottom-tabs";
@@ -42,6 +43,7 @@ function Brand() {
 
 export function AppShell({ email, userId, children }: { email: string | null; userId: string; children: React.ReactNode }) {
   const pathname = usePathname();
+  const onTempo = pathname === "/tempo";
   const tablet = useSyncExternalStore(
     subscribeTablet,
     () => window.matchMedia(TABLET).matches,
@@ -95,14 +97,15 @@ export function AppShell({ email, userId, children }: { email: string | null; us
       <main
         id="main"
         tabIndex={-1}
-        className="min-h-0 flex-1 overflow-y-auto pb-[calc(3.5rem+env(safe-area-inset-bottom)+1rem)] outline-none md:pb-8"
+        className={`min-h-0 flex-1 overflow-y-auto outline-none md:pb-8 ${onTempo ? "max-md:pb-0" : "pb-[calc(3.5rem+env(safe-area-inset-bottom)+1rem)]"}`}
       >
         {/* Keyed by route so each page rises in; a loading skeleton and its content share one key, so they swap in place. */}
         <div key={pathname} className="motion-rise mx-auto w-full max-w-[1200px] px-4 md:px-6">
           {children}
         </div>
       </main>
-      <BottomTabs />
+      {/* The Tempo page is a full-screen chat on a phone: its composer sits where the tabs would be. */}
+      {!onTempo && <BottomTabs />}
       {/* Single toast host for the whole app; top-center keeps it clear of the mobile tab bar. */}
       <Toaster position="top-center" />
       {/* In-app reminder fallback while PULSE is open (devices without push). */}

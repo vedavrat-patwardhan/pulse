@@ -1,11 +1,14 @@
 // The stream between POST /api/assistant/chat and the browser: Server-Sent-Events framing
 // ("data: <json>\n\n"), one JSON object per event. Pure, so both sides share it.
 
+/** Tokens this turn used across all its model calls. */
+export type TurnUsage = { calls: number; inputTokens: number; uncachedInputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; outputTokens: number };
+
 export type ChatEvent =
   | { type: "text"; delta: string }
   | { type: "tool_start"; id: string; name: string; label: string }
   | { type: "tool_end"; id: string; name: string; ok: boolean; summary: string; actionId?: string }
-  | { type: "done"; conversationId: string; messageId: string }
+  | { type: "done"; conversationId: string; messageId: string; usage?: TurnUsage; costUsd?: number | null; truncated?: boolean }
   | { type: "error"; message: string };
 
 export function encodeEvent(event: ChatEvent): string {

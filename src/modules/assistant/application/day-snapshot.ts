@@ -1,6 +1,8 @@
 import type { Ctx } from "@/lib/context";
 import { formatMinute, instantToLocalMinute } from "@/lib/time";
 import { getDay } from "@/modules/day";
+import { listTemplates } from "@/modules/routine";
+import { routineSnapshotLines } from "../domain/context";
 
 const STATUS_LABEL: Record<string, string> = {
   upcoming: "upcoming",
@@ -23,3 +25,15 @@ export async function planLines(ctx: Ctx, today: string): Promise<string[]> {
 }
 
 export const nowMinute = (now: Date, today: string, tz: string) => instantToLocalMinute(now, today, tz);
+
+/** The routines snapshot for the per-turn context, so routine edits need no get_routines round trip. Never throws. */
+export async function routineLines(ctx: Ctx): Promise<string[]> {
+  try {
+    const templates = await listTemplates(ctx);
+    return routineSnapshotLines(
+      templates.map((t) => ({ id: t.id, name: t.name, active: t.active, items: t.items.map((i) => ({ id: i.id, title: i.title, category: i.category, startMinute: i.startMinute })) })),
+    );
+  } catch {
+    return [];
+  }
+}

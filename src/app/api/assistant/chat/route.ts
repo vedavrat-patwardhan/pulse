@@ -14,7 +14,7 @@ import { MAX_BODY_BYTES, PURGE_SAMPLE_RATE } from "@/modules/assistant/domain/co
 import { checkJsonRequest, routeCtx, unauthorized } from "../guard";
 
 // Netlify runs route handlers as serverless functions with an execution time limit, so a turn is kept short
-// (effort medium, at most 8 tool rounds, max_tokens 4096) and text is streamed from the first token.
+// (effort low, at most 8 tool rounds, no new model call after 14 s, aborted at 22 s) and text is streamed from the first token.
 export const maxDuration = 60;
 
 const json = (body: unknown, status: number, headers?: HeadersInit) => Response.json(body, { status, headers });

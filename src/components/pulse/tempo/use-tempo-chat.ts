@@ -8,7 +8,8 @@ import { parseSse, type ChatEvent } from "@/modules/assistant/domain/sse";
 
 export type ChatItem =
   | { kind: "user"; id: string; text: string; images: number; previews?: string[] }
-  | { kind: "assistant"; id: string; text: string; state: "streaming" | "done" | "stopped" | "error" }
+  | { kind: "assistant"; id: string; text: string; state: "streaming" | "done" | "stopped" | "error"; costUsd?: number | null }
+  | { kind: "note"; id: string; text: string }
   | { kind: "tool"; id: string; name: string; label: string; state: "running" | "done" | "error"; summary?: string }
   | { kind: "receipt"; id: string; summary: string; undoUntil: number | null; state: "done" | "undoing" | "undone" | "failed"; error?: string };
 
@@ -27,6 +28,15 @@ type Latest = {
     | { kind: "action"; id: string; summary: string; undone: boolean; undoUntil: string | null }
   >;
 };
+
+const fromLatest = (data: Latest): ChatItem[] =>
+  data.items.map((i): ChatItem =>
+    i.kind === "user"
+      ? { kind: "user", id: i.id, text: i.text, images: i.images }
+      : i.kind === "assistant"
+        ? { kind: "assistant", id: i.id, text: i.text, state: "done" }
+        : { kind: "receipt", id: i.id, summary: i.summary, undoUntil: i.undoUntil ? Date.parse(i.undoUntil) : null, state: i.undone ? "undone" : "done" },
+  );
 
 let counter = 0;
 const nid = (p: string) => `${p}-${Date.now()}-${++counter}`;
@@ -54,15 +64,7 @@ export function useTempoChat(enabled: boolean) {
         if (!data) return;
         conversationId.current = data.conversationId;
         if (!data.configured) setNotice({ kind: "unconfigured" });
-        setItems(
-          data.items.map((i): ChatItem =>
-            i.kind === "user"
-              ? { kind: "user", id: i.id, text: i.text, images: i.images }
-              : i.kind === "assistant"
-                ? { kind: "assistant", id: i.id, text: i.text, state: "done" }
-                : { kind: "receipt", id: i.id, summary: i.summary, undoUntil: i.undoUntil ? Date.parse(i.undoUntil) : null, state: i.undone ? "undone" : "done" },
-          ),
-        );
+        setItems(fromLatest(data));
       })
       .catch(() => undefined)
       .finally(() => setLoading(false));
@@ -80,6 +82,8 @@ export function useTempoChat(enabled: boolean) {
       setItems((prev) => [...prev, { kind: "user", id: nid("u"), text: message, images: images.length, previews: images.map((i) => i.previewUrl).filter((u): u is string => Boolean(u)) }]);
 
       let current: string | null = null; // id of the assistant item text is appending to
+      let lastAssistant: string | null = null; // the turn's final reply: the "≈ $0.02" line goes under it
+      let gotDone = false;
       let mutated = false;
       let spoken = "";
       const patch = (id: string, f: (i: ChatItem) => ChatItem) => setItems((prev) => prev.map((i) => (i.id === id ? f(i) : i)));
@@ -95,6 +99,7 @@ export function useTempoChat(enabled: boolean) {
           if (!current) {
             const id = nid("a");
             current = id;
+            lastAssistant = id;
             setItems((prev) => [...prev, { kind: "assistant", id, text: e.delta, state: "streaming" }]);
           } else patch(current, (i) => (i.kind === "assistant" ? { ...i, text: i.text + e.delta } : i));
         } else if (e.type === "tool_start") {
@@ -109,12 +114,40 @@ export function useTempoChat(enabled: boolean) {
             setItems((prev) => [...prev, { kind: "receipt", id: rid, summary: e.summary, undoUntil: Date.now() + UNDO_WINDOW_MS, state: "done" }]);
           }
         } else if (e.type === "done") {
+          gotDone = true;
           conversationId.current = e.conversationId;
+          if (lastAssistant && typeof e.costUsd === "number") {
+            const cost = e.costUsd;
+            patch(lastAssistant, (i) => (i.kind === "assistant" ? { ...i, costUsd: cost } : i));
+          }
           if (spoken) setAnnounce(`Tempo: ${spoken}`);
           closeCurrent("done");
         } else if (e.type === "error") {
+          gotDone = true; // the server answered, with an error
           closeCurrent("error");
           setNotice({ kind: "error", description: e.message });
+        }
+      };
+
+      /** The connection dropped mid-turn: the server may well have finished. Show what it saved instead of an error. */
+      const recover = async (): Promise<boolean> => {
+        try {
+          const res = await fetch("/api/assistant/conversations/latest", { cache: "no-store" });
+          if (!res.ok) return false;
+          const data = (await res.json()) as Latest;
+          if (!data.conversationId) return false;
+          conversationId.current = data.conversationId;
+          const next = fromLatest(data);
+          const lastUser = next.map((i) => i.kind).lastIndexOf("user");
+          const after = next.slice(lastUser + 1);
+          const saved = after.some((i) => i.kind === "receipt");
+          const answered = after.some((i) => i.kind === "assistant");
+          if (lastUser < 0 || (!saved && !answered)) return false;
+          setItems(saved ? [...next, { kind: "note", id: nid("n"), text: "Connection dropped. Changes saved." }] : next);
+          mutated ||= saved;
+          return true;
+        } catch {
+          return false;
         }
       };
 
@@ -147,9 +180,13 @@ export function useTempoChat(enabled: boolean) {
           buffer = rest;
           events.forEach(handle);
         }
+        if (!gotDone && !(await recover())) {
+          closeCurrent("error");
+          setNotice({ kind: "error", description: "The connection dropped. Please try again." });
+        }
       } catch (err) {
         if ((err as { name?: string }).name === "AbortError") closeCurrent("stopped");
-        else {
+        else if (!(await recover())) {
           closeCurrent("error");
           setNotice({ kind: "error", description: "The connection dropped. Please try again." });
         }

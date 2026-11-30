@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { cn } from "@/lib/utils";
+import { useCallback, useRef, useState } from "react";
 import { ActionReceipts, type Receipt } from "@/components/action-receipt";
 import { AttachmentChip } from "@/components/attachment-chip";
 import { ChatNotice } from "@/components/chat-notice";
@@ -10,10 +11,12 @@ import { StreamingText } from "@/components/streaming-answer";
 import { ThinkingIndicator } from "@/components/thinking-indicator";
 import { ToolCall } from "@/components/tool-call";
 import { MAX_IMAGES, MAX_MESSAGE_CHARS, UNDO_WINDOW_MS } from "@/modules/assistant/domain/constants";
+import { formatUsd } from "@/modules/assistant/domain/pricing";
 import { prepareImage, type PreparedImage } from "./image-resize";
 import { TempoAvatar } from "./tempo-avatar";
 import { TempoMarkdown } from "./tempo-markdown";
 import { useTempoChat, type ChatItem } from "./use-tempo-chat";
+import { useVisualViewport } from "./use-visual-viewport";
 
 const SUGGESTIONS = ["Remove my 4 PM snack", "Log 2 rotis and aloo sabzi for lunch", "I'm on vacation next week", "How did I sleep this week?"];
 
@@ -21,19 +24,19 @@ type Attachment = { id: string; name: string; status: "processing" | "ready" | "
 
 function EmptyState({ onPick }: { onPick: (text: string) => void }) {
   return (
-    <div className="flex flex-col items-center gap-4 px-2 py-8 text-center">
+    <div className="flex flex-col items-center gap-3 px-2 py-4 text-center md:gap-4 md:py-8">
       <TempoAvatar size={56} />
       <div>
         <p className="text-[15px] font-semibold">Hi, I&apos;m Tempo</p>
         <p className="mt-1 text-[13px] text-muted-foreground">I can adjust your routine, log meals and water, and plan a vacation. Just tell me.</p>
       </div>
-      <ul className="flex w-full flex-col gap-2">
+      <ul className="-mx-2 flex w-[calc(100%+1rem)] gap-2 overflow-x-auto px-2 pb-1 [scrollbar-width:none] md:flex-wrap md:justify-center [&::-webkit-scrollbar]:hidden">
         {SUGGESTIONS.map((s) => (
-          <li key={s}>
+          <li key={s} className="shrink-0">
             <button
               type="button"
               onClick={() => onPick(s)}
-              className="min-h-11 w-full rounded-full border border-border px-4 text-left text-[13.5px] text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-11 whitespace-nowrap rounded-full border border-border px-4 text-[13.5px] text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
             >
               {s}
             </button>
@@ -60,6 +63,17 @@ export function TempoPanel({ active = true, className = "" }: { active?: boolean
   const chat = useTempoChat(active);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const busy = chat.status === "submitted" || chat.status === "streaming";
+  const [draft, setDraft] = useState("");
+  const root = useRef<HTMLDivElement>(null);
+  // Bumped when the composer gets focus or the keyboard opens/closes, so the latest message stays in view.
+  const [viewTick, setViewTick] = useState(0);
+  const nudge = useCallback(() => setViewTick((t) => t + 1), []);
+  useVisualViewport(active, nudge);
+  // A tapped suggestion fills the composer to edit; it is not sent.
+  const pick = (text: string) => {
+    setDraft(text);
+    root.current?.querySelector("textarea")?.focus();
+  };
 
   const addFiles = (files: File[]) => {
     const room = MAX_IMAGES - attachments.length;
@@ -82,6 +96,7 @@ export function TempoPanel({ active = true, className = "" }: { active?: boolean
   const submit = (text: string) => {
     const images = ready.map((a) => ({ mediaType: a.image!.mediaType, dataBase64: a.image!.dataBase64, previewUrl: a.image!.previewUrl }));
     setAttachments((a) => a.filter((x) => x.status === "processing"));
+    setDraft("");
     void chat.send(text, images);
   };
 
@@ -101,12 +116,12 @@ export function TempoPanel({ active = true, className = "" }: { active?: boolean
   }
 
   return (
-    <div className={`flex h-full min-h-0 flex-col ${className}`}>
+    <div ref={root} className={cn("flex h-full min-h-0 flex-col", className)}>
       <div role="status" aria-live="polite" className="sr-only">
         {chat.announce}
       </div>
-      <ChatScroll className="min-h-0 flex-1" streaming={busy} followKey={chat.items.length} contentClassName="flex flex-col gap-3 py-2">
-        {chat.items.length === 0 && !chat.loading && <EmptyState onPick={(t) => void chat.send(t)} />}
+      <ChatScroll className="min-h-0 flex-1" streaming={busy} followKey={`${chat.items.length}:${viewTick}`} contentClassName="flex flex-col gap-3 py-2">
+        {chat.items.length === 0 && !chat.loading && <EmptyState onPick={pick} />}
         {rows.map((row) => {
           if (row.kind === "user")
             return (
@@ -127,10 +142,21 @@ export function TempoPanel({ active = true, className = "" }: { active?: boolean
             return (
               <div key={row.id} className="flex gap-2.5">
                 <TempoAvatar size={24} thinking={row.state === "streaming" && row.text.length === 0} className="mt-0.5" />
-                <StreamingText className="min-w-0 flex-1" status={row.state === "streaming" ? "streaming" : row.state} onRetry={chat.retry}>
-                  <TempoMarkdown text={row.text} />
-                </StreamingText>
+                <div className="min-w-0 flex-1">
+                  <StreamingText status={row.state === "streaming" ? "streaming" : row.state} onRetry={chat.retry}>
+                    <TempoMarkdown text={row.text} />
+                  </StreamingText>
+                  {typeof row.costUsd === "number" && row.state === "done" && (
+                    <p className="mt-1 text-[11.5px] tabular-nums text-muted-foreground">≈ {formatUsd(row.costUsd)}</p>
+                  )}
+                </div>
               </div>
+            );
+          if (row.kind === "note")
+            return (
+              <p key={row.id} className="text-center text-[12.5px] text-muted-foreground">
+                {row.text}
+              </p>
             );
           if (row.kind === "tool")
             return (
@@ -151,8 +177,12 @@ export function TempoPanel({ active = true, className = "" }: { active?: boolean
         {chat.notice?.kind === "rate-limit" && <ChatNotice kind="rate-limit" description={chat.notice.description} resetAt={chat.notice.resetAt} onReset={chat.dismissNotice} />}
         {chat.notice?.kind === "unconfigured" && <ChatNotice kind="error" title="Tempo isn't set up yet" description="An administrator needs to connect Tempo before it can help. Everything else in PULSE works as usual." />}
       </ChatScroll>
-      <div className="pt-2">
+      <div className="pt-2 max-md:pb-[max(0.5rem,var(--tempo-sab,env(safe-area-inset-bottom)))]" onFocusCapture={() => window.setTimeout(nudge, 300)}>
         <PromptComposer
+          value={draft}
+          onValueChange={setDraft}
+          maxHeight={160}
+          newlineOnTouchEnter
           status={chat.status}
           onSubmit={submit}
           onStop={chat.stop}
@@ -163,7 +193,6 @@ export function TempoPanel({ active = true, className = "" }: { active?: boolean
           disabledReason={chat.notice?.kind === "unconfigured" ? "Tempo isn't set up yet." : chat.notice?.kind === "rate-limit" ? chat.notice.description : undefined}
           onFilesSelected={attachments.length < MAX_IMAGES ? addFiles : undefined}
           accept="image/*"
-          autoFocus
           attachments={
             attachments.length > 0
               ? attachments.map((a) => (

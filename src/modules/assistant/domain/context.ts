@@ -11,11 +11,41 @@ export type ContextInput = {
   tz: string;
   /** One line per planned activity, already formatted. */
   planLines?: readonly string[];
+  /** The routines snapshot, already formatted: see routineSnapshotLines. */
+  routineLines?: readonly string[];
+  /** Changes the user undid since their previous message, already formatted: see undoneLines. */
+  undoneLines?: readonly string[];
   /** A short summary of an earlier conversation this one continues. */
   carriedSummary?: string | null;
 };
 
 const MAX_PLAN_LINES = 30;
+const MAX_ROUTINE_LINES = 150;
+
+/** "Removed Snack (16:00) from 4 routines (5 min ago)" for each action undone since the previous user message. */
+export function undoneLines(items: ReadonlyArray<{ summary: string; undoneAt: Date }>, now: Date): string[] {
+  return items.map((i) => {
+    const min = Math.max(0, Math.round((now.getTime() - i.undoneAt.getTime()) / 60_000));
+    const when = min < 1 ? "just now" : min < 60 ? `${min} min ago` : `${Math.round(min / 60)} h ago`;
+    return `${i.summary} (${when})`;
+  });
+}
+
+export type RoutineSnapshot = {
+  id: string;
+  name: string;
+  active: boolean;
+  items: ReadonlyArray<{ id: string; title: string; category: string; startMinute: number }>;
+};
+
+/** One header per routine template, then one line per item: `HH:MM title [category] id`. */
+export function routineSnapshotLines(templates: readonly RoutineSnapshot[]): string[] {
+  const hhmm = (m: number) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+  return templates.flatMap((t) => [
+    `${t.name}${t.active ? "" : " (inactive)"} (template ${t.id})`,
+    ...[...t.items].sort((a, b) => a.startMinute - b.startMinute).map((i) => `  ${hhmm(i.startMinute)} ${i.title} [${i.category}] ${i.id}`),
+  ]);
+}
 
 export function buildContextText(c: ContextInput): string {
   const lines = [
@@ -24,6 +54,12 @@ export function buildContextText(c: ContextInput): string {
   ];
   if (c.planLines && c.planLines.length > 0) {
     lines.push("Today's plan right now (start, title, status):", ...c.planLines.slice(0, MAX_PLAN_LINES).map((l) => `- ${l}`));
+  }
+  if (c.routineLines && c.routineLines.length > 0) {
+    lines.push("Routines right now (template, then HH:MM title [category] item id; call get_routines for durations and recurrence):", ...c.routineLines.slice(0, MAX_ROUTINE_LINES));
+  }
+  if (c.undoneLines && c.undoneLines.length > 0) {
+    lines.push(`Since your last reply the user undid: ${c.undoneLines.join("; ")}. Treat undone changes as intentionally reverted; never redo them unless asked again.`);
   }
   if (c.carriedSummary) lines.push(`Earlier in this chat: ${c.carriedSummary}`);
   return lines.join("\n");

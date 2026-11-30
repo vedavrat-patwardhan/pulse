@@ -7,3 +7,5 @@ export { getAnthropicClient, type AnthropicLike } from "./infrastructure/anthrop
 export { ImageError } from "./domain/images";
 export { encodeEvent, parseSse, type ChatEvent } from "./domain/sse";
 export * from "./schemas";
+export { getUsage, getQuotaStatus, type QuotaStatus } from "./application/usage";
+export type { UsageReport, UsageDay, UsageTurn, Bucket } from "./domain/usage";

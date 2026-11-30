@@ -27,7 +27,7 @@ export function TempoLauncher() {
       >
         <TempoAvatar size={56} />
       </button>
-      <Sheet open={open} onOpenChange={setOpen} side="right" width={420} title="Tempo" className="overflow-hidden">
+      <Sheet open={open} onOpenChange={setOpen} side="right" width={420} title="Tempo" mobileFull className="overflow-hidden max-md:h-[var(--tempo-vvh,100%)]! max-md:translate-y-[var(--tempo-vvt,0px)]">
         <TempoPanel active={everOpened} />
       </Sheet>
     </>

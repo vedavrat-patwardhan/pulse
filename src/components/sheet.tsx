@@ -34,6 +34,8 @@ export interface SheetProps {
   /** Width of a side sheet in px. */
   width?: number;
   className?: string;
+  /** Full-bleed with a compact header below the md breakpoint (a chat that needs the room). */
+  mobileFull?: boolean;
 }
 
 export function Sheet({
@@ -48,6 +50,7 @@ export function Sheet({
   footer,
   width = 400,
   className = "",
+  mobileFull = false,
 }: SheetProps) {
   const reduced = useInteractionReducedMotion();
   const [own, setOwn] = React.useState(defaultOpen);
@@ -124,7 +127,7 @@ export function Sheet({
         <dialog ref={dialog} aria-labelledby={titleId} className={MODAL_ROOT}>
           <div className={SCRIM} onClick={close} style={{ opacity: shown ? 1 : 0, transition: `opacity ${shown ? 300 : 240}ms ${EASE_OUT}` }} />
           <div
-            className={`absolute flex ${bottom ? "inset-x-0 bottom-0 justify-center" : `inset-y-0 ${side === "left" ? "left-0" : "right-0"}`} pointer-events-none p-2`}
+            className={`absolute flex ${bottom ? "inset-x-0 bottom-0 justify-center" : `inset-y-0 ${side === "left" ? "left-0" : "right-0"}`} pointer-events-none ${mobileFull ? "max-md:p-0" : ""} p-2`}
             style={{ width: bottom ? undefined : `min(${width}px, 100vw)` }}
           >
             <div
@@ -139,16 +142,16 @@ export function Sheet({
                 ref={panel}
                 data-modal-panel=""
                 tabIndex={-1}
-                className={`flex w-full flex-col bg-background shadow-[0_0_0_1px_var(--border)] outline-none ${bottom ? "max-h-[85dvh] max-w-[640px] rounded-[22px]" : "h-full rounded-[20px]"} ${className}`}
+                className={`flex w-full flex-col bg-background shadow-[0_0_0_1px_var(--border)] outline-none ${bottom ? "max-h-[85dvh] max-w-[640px] rounded-[22px]" : "h-full rounded-[20px]"} ${mobileFull ? "max-md:rounded-none" : ""} ${className}`}
               >
                 {bottom && (
                   <div {...grip} className="flex cursor-grab touch-none justify-center pb-1 pt-2.5 active:cursor-grabbing">
                     <span className="h-1 w-9 rounded-full bg-border" />
                   </div>
                 )}
-                <div {...grip} className={`flex touch-none items-start gap-4 px-5 ${bottom ? "pt-2" : "cursor-grab pt-5 active:cursor-grabbing"} pb-3`}>
+                <div {...grip} className={`flex touch-none items-start gap-4 px-5 ${bottom ? "pt-2" : "cursor-grab pt-5 active:cursor-grabbing"} pb-3 ${mobileFull ? "max-md:items-center max-md:gap-2 max-md:px-4 max-md:pb-1.5 max-md:pt-[max(0.5rem,env(safe-area-inset-top))]" : ""}`}>
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
-                    <h2 id={titleId} className="text-[16px] font-semibold tracking-[-0.01em] text-foreground">
+                    <h2 id={titleId} className={`text-[16px] font-semibold tracking-[-0.01em] text-foreground ${mobileFull ? "max-md:text-[15px]" : ""}`}>
                       {title}
                     </h2>
                     {description && <p className="text-[13.5px] leading-relaxed text-muted-foreground">{description}</p>}
@@ -164,7 +167,7 @@ export function Sheet({
                     </svg>
                   </button>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4 text-[13.5px] leading-relaxed text-foreground">
+                <div className={`min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-4 text-[13.5px] leading-relaxed text-foreground ${mobileFull ? "max-md:px-3 max-md:pb-0" : ""}`}>
                   {typeof children === "function" ? children({ close }) : children}
                 </div>
                 {footerNode !== undefined && <div className="flex flex-col-reverse gap-2 border-t border-border px-5 py-4 sm:flex-row sm:justify-end">{footerNode}</div>}

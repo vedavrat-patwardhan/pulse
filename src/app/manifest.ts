@@ -14,6 +14,10 @@ export default function manifest(): MetadataRoute.Manifest {
     background_color: "#F7F5EF",
     theme_color: "#F7F5EF",
     categories: ["health", "fitness", "lifestyle"],
+    screenshots: [
+      { src: "/screenshots/today-narrow.png", sizes: "1080x1920", type: "image/png", form_factor: "narrow", label: "Today: your plan, water and meals at a glance" },
+      { src: "/screenshots/today-wide.png", sizes: "1920x1080", type: "image/png", form_factor: "wide", label: "PULSE on a larger screen" },
+    ],
     icons: [
       { src: "/icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
       { src: "/icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },

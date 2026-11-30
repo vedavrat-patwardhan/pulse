@@ -44,7 +44,7 @@ export async function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Skip Next internals, static assets, PWA files and the public icons/offline page.
-    "/((?!_next/|icons/|offline|favicon\\.ico|sw\\.js|manifest\\.webmanifest|apple-touch-icon\\.png|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|xml|json|js|css|map|woff2?)$).*)",
+    "/((?!_next/|icons/|screenshots/|offline|favicon\\.ico|sw\\.js|manifest\\.webmanifest|apple-touch-icon\\.png|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|xml|json|js|css|map|woff2?)$).*)",
   ],
 };
 

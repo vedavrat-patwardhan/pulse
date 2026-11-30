@@ -55,3 +55,13 @@ export async function findExpiredConversations(now: Date, take: number) {
 }
 
 export const deleteConversations = (ids: string[]) => db.assistantConversation.deleteMany({ where: { id: { in: ids } } });
+
+/** The count in a rate-limit window (0 when none exists yet). */
+export async function countWindow(key: string, windowStart: Date): Promise<number> {
+  const rows = await db.$queryRaw<{ count: number }[]>`SELECT "count" FROM rate_limit_window WHERE "key" = ${key} AND window_start = ${windowStart}`;
+  return Number(rows[0]?.count ?? 0);
+}
+
+/** Actions of a conversation the user undid after `since`, oldest first. */
+export const listUndoneSince = (userId: string, conversationId: string, since: Date) =>
+  db.assistantAction.findMany({ where: { userId, conversationId, undoneAt: { gt: since } }, orderBy: { undoneAt: "asc" }, select: { summary: true, undoneAt: true } });

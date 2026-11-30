@@ -47,6 +47,10 @@ export interface PromptComposerProps extends Omit<React.FormHTMLAttributes<HTMLF
   /** Allow sending with no text, e.g. when files are attached. */
   allowEmpty?: boolean;
   autoFocus?: boolean;
+  /** Tallest the field grows before it scrolls, in px. */
+  maxHeight?: number;
+  /** On touch devices Enter adds a line (send with the button); a keyboard still sends on Enter. */
+  newlineOnTouchEnter?: boolean;
 }
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
@@ -107,6 +111,8 @@ export function PromptComposer({
   maxLength,
   allowEmpty = false,
   autoFocus,
+  maxHeight = 200,
+  newlineOnTouchEnter = false,
   className = "",
   ...props
 }: PromptComposerProps) {
@@ -167,12 +173,12 @@ export function PromptComposer({
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = "auto";
-    const nextH = Math.min(el.scrollHeight, 200);
+    const nextH = Math.min(el.scrollHeight, maxHeight);
     el.style.height = `${nextH}px`;
     const hasOverflow = el.scrollHeight > nextH + 1;
     setOverflows(hasOverflow);
     paint(false);
-  }, [text, paint]);
+  }, [text, paint, maxHeight]);
 
   const submit = () => {
     if (!canSend) return;
@@ -181,7 +187,7 @@ export function PromptComposer({
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+    if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !(newlineOnTouchEnter && window.matchMedia("(pointer: coarse)").matches)) {
       e.preventDefault();
       submit();
     }
@@ -231,7 +237,7 @@ export function PromptComposer({
       <div className="relative">
         <textarea
           ref={textareaRef}
-          rows={1}
+          rows={2}
           value={text}
           autoFocus={autoFocus}
           disabled={disabled}
@@ -243,7 +249,7 @@ export function PromptComposer({
             if (takeFiles(e.clipboardData.files) && !e.clipboardData.getData("text")) e.preventDefault();
           }}
           onScroll={() => paint(true)}
-          className={`block max-h-[200px] w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[16px] leading-6 text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:px-3.5 sm:pt-3 sm:text-[14px] ${
+          className={`block min-h-14 w-full resize-none bg-transparent px-3.5 pt-3 pb-2 text-[16px] leading-6 text-foreground outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed disabled:opacity-60 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:text-[14px] ${
             overflows ? "pr-5 sm:pr-6" : ""
           }`}
         />
@@ -292,7 +298,7 @@ export function PromptComposer({
               aria-label="Attach files"
               disabled={disabled}
               onClick={() => fileRef.current?.click()}
-              className={`cursor-pointer disabled:cursor-default flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground disabled:opacity-40 ${FOCUS}`}
+              className={`cursor-pointer disabled:cursor-default flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors sm:size-8 hover:bg-accent hover:text-foreground disabled:opacity-40 ${FOCUS}`}
             >
               <Paperclip className="size-4" />
             </button>
@@ -341,7 +347,7 @@ export function PromptComposer({
             aria-label={action === "stop" ? "Stop" : action === "wait" ? "Sending" : "Send"}
             disabled={action === "send" ? !canSend : action === "wait"}
             onClick={action === "stop" ? onStop : undefined}
-            className={`cursor-pointer disabled:cursor-default relative flex size-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-[opacity,transform] duration-200 active:scale-95 disabled:opacity-35 ${FOCUS}`}
+            className={`cursor-pointer disabled:cursor-default relative flex size-11 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-[opacity,transform] duration-200 active:scale-95 disabled:bg-muted disabled:text-muted-foreground sm:size-8 ${FOCUS}`}
           >
             <span aria-hidden="true" className="absolute inset-0 flex items-center justify-center" style={swap(action === "send", reduced)}>
               <ArrowUp className="size-4" />

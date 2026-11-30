@@ -1628,6 +1628,8 @@ model AssistantMessage {
   cacheWriteTokens    Int?          @map("cache_write_tokens")
   /// Model that served the call (may be a fallback model).
   model               String?
+  /// Advisor sub-inferences of this call (billed at the advisor model's rates): [{ model, uncachedInputTokens, cacheReadTokens, cacheWriteTokens, outputTokens }].
+  advisorUsage        Json?         @map("advisor_usage")
   createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
   user         UserProfile           @relation(fields: [userId], references: [id], onDelete: Cascade)

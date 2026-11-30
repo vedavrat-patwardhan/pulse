@@ -1,10 +1,22 @@
 // Tempo constants. Pure: shared by the server use cases and (types only) the client.
 
-export const TEMPO_MODEL = "claude-opus-5-5";
+export const MODEL_OPUS = "claude-opus-5-5";
+export const MODEL_SONNET = "claude-sonnet-5-5";
+export const MODEL_HAIKU = "claude-haiku-5-5";
+/** The planning model (Sonnet's advisor) and the model rows stored before routing existed were served by. */
+export const TEMPO_MODEL = MODEL_OPUS;
+/** Beta header for the advisor tool. Keep sending it whenever the history may hold advisor blocks. */
+export const ADVISOR_BETA = "advisor-tool-2026-03-01";
+/** Consultations of the advisor allowed in one model call, and the most output it may write each time. */
+export const ADVISOR_MAX_USES = 2;
+export const ADVISOR_MAX_TOKENS = 2000;
 /** Beta header for server-side refusal fallbacks (`fallbacks: "default"`). */
 export const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 export const MAX_TOKENS = 4096;
-export const EFFORT = "medium" as const;
+export const EFFORT = "low" as const;
+/** Netlify kills a function at about 26 s: no new model call starts after 14 s, and a running one is aborted at 22 s. */
+export const TURN_START_DEADLINE_MS = 14_000;
+export const TURN_ABORT_MS = 22_000;
 /** Model round-trips that may end in tool calls within one user message. */
 export const MAX_TOOL_ITERATIONS = 8;
 

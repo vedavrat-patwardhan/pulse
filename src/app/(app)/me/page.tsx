@@ -5,6 +5,7 @@ import { PageHeader } from "@/components/page-header";
 import { getMeSummary } from "@/components/pulse/me/me-data";
 import { profileLine, sleepRowSummary, stepsRowSummary } from "@/components/pulse/me/me-logic";
 import { LinkRow, MeSection } from "@/components/pulse/me/me-rows";
+import { InstallPrompt } from "@/components/pulse/install/install-prompt";
 import { DeleteAccount } from "@/components/pulse/me/delete-account";
 import { MeSettings } from "@/components/pulse/me/me-settings";
 import { MeSkeleton } from "@/components/pulse/me/me-skeleton";
@@ -51,9 +52,11 @@ async function MeContent() {
           title="Vacation"
           detail={vacationRowSummary({ current: vacations.current, next: vacations.upcoming[0] ?? null }, me.today)}
         />
+        <InstallPrompt variant="row" />
         <LinkRow href="/me/sync" title="Sync & offline" detail="Pending changes and conflicts" />
         <LinkRow href="/me/export" title="Data export" detail="Download your data as JSON or CSV" />
         <LinkRow href="/me/api" title="API access" detail="Personal tokens for reading your data" />
+        <LinkRow href="/me/tempo" title="Tempo usage" detail="What Tempo costs and today's limits" />
       </MeSection>
 
       <MeSection title="Account">
