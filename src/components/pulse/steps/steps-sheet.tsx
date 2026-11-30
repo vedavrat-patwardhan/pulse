@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { deleteStepsAction, upsertStepsAction } from "@/app/(app)/me/steps/actions";
+import { mutate } from "@/offline/mutate";
 import { Button } from "@/components/button";
 import { DatePicker } from "@/components/date-picker";
 import { Sheet } from "@/components/sheet";
@@ -64,10 +65,11 @@ function StepsForm({
     setError(null);
     startTransition(async () => {
       try {
-        const res = await upsertStepsAction({ localDate: date, steps, source: "manual", baseVersion: existing?.source === "manual" ? (existing.version ?? undefined) : undefined });
+        const input = { localDate: date, steps, source: "manual", baseVersion: existing?.source === "manual" ? (existing.version ?? undefined) : undefined };
+        const res = await mutate({ name: "steps.upsert", payload: input, fallback: undefined }, () => upsertStepsAction(input));
         if (!res.ok) return settle(res);
-        toast("Steps saved", { type: "success" });
-        onSaved?.(res.data);
+        if (!res.queued) toast("Steps saved", { type: "success" });
+        if (res.data) onSaved?.(res.data);
         onClose();
       } catch {
         setError("Couldn't reach the server. Try again.");

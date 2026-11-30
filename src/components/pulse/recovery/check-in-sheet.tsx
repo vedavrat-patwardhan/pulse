@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import * as React from "react";
 import { saveCheckInAction } from "@/app/(app)/me/recovery/actions";
+import { mutate } from "@/offline/mutate";
 import { Button } from "@/components/button";
 import { SegmentedControl } from "@/components/segmented-control";
 import { Sheet } from "@/components/sheet";
@@ -45,9 +46,11 @@ export type CheckInSheetProps = {
   /** Existing check-in for `localDate` when editing; omit for a blank form. */
   initial?: CheckIn | null;
   onSaved?: (checkIn: CheckIn) => void;
+  /** Called instead of `onSaved` when the check-in was saved on this device (offline) and will sync later. */
+  onQueued?: () => void;
 };
 
-export function CheckInSheet({ open, onOpenChange, localDate, initial, onSaved }: CheckInSheetProps) {
+export function CheckInSheet({ open, onOpenChange, localDate, initial, onSaved, onQueued }: CheckInSheetProps) {
   const router = useRouter();
   const [form, setForm] = React.useState<Form>(() => initialForm(initial));
   const [wasOpen, setWasOpen] = React.useState(open);
@@ -62,16 +65,22 @@ export function CheckInSheet({ open, onOpenChange, localDate, initial, onSaved }
   const save = async () => {
     setSaving(true);
     try {
-      const res = await saveCheckInAction({
+      const input = {
         localDate,
         ...form.answers,
         notes: form.notes.trim() || null,
         baseVersion: initial?.version,
-      });
+      };
+      const res = await mutate({ name: "checkIn.save", payload: input, fallback: undefined }, () => saveCheckInAction(input));
       if (res.ok) {
-        toast("Check-in saved", { type: "success" });
-        onOpenChange(false);
-        onSaved?.(res.data);
+        if (res.queued) {
+          onOpenChange(false);
+          onQueued?.();
+        } else {
+          toast("Check-in saved", { type: "success" });
+          onOpenChange(false);
+          if (res.data) onSaved?.(res.data);
+        }
       } else if (res.code === "conflict") {
         toast("Changed elsewhere — refreshed");
         router.refresh();

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import * as React from "react";
 import { uuidv7 } from "uuidv7";
 import { logPainAction, updatePainAction } from "@/app/(app)/me/recovery/actions";
+import { mutate } from "@/offline/mutate";
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import { Input } from "@/components/input";
@@ -140,14 +141,16 @@ export function PainLogSheet({
         notes: form.notes.trim() || null,
       };
       const occurredAt = form.whenMode === "earlier" ? new Date(form.when) : undefined;
+      // The time is fixed now, so a log queued offline keeps when it happened, not when it syncs.
+      const newEntry = { id: initial ? initial.id : (idRef.current ??= uuidv7()), occurredAt: occurredAt ?? new Date(), ...fields };
       const res = initial
         ? await updatePainAction({ id: initial.id, baseVersion: initial.version, occurredAt: occurredAt ?? new Date(), ...fields })
-        : await logPainAction({ id: (idRef.current ??= uuidv7()), occurredAt, ...fields });
+        : await mutate({ name: "pain.log", payload: newEntry, fallback: undefined }, () => logPainAction(newEntry));
       if (res.ok) {
         idRef.current = null;
-        toast(initial ? "Pain entry updated" : "Pain logged", { type: "success" });
+        if (!("queued" in res && res.queued)) toast(initial ? "Pain entry updated" : "Pain logged", { type: "success" });
         onOpenChange(false);
-        onSaved?.(res.data);
+        if (res.data) onSaved?.(res.data);
       } else if (res.code === "conflict") {
         toast("Changed elsewhere — refreshed");
         router.refresh();

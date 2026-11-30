@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { deleteEntryAction, restoreEntryAction } from "@/app/(app)/nutrition/actions";
+import { mutate } from "@/offline/mutate";
 import { DotMeter, type DotMeterItem } from "@/components/dot-meter";
 import { SwipeActions } from "@/components/swipe-actions";
 import { toast } from "@/components/toast-stack";
@@ -109,7 +110,8 @@ function MealSection({ meal, date, tz, onEdit }: { meal: MealView; date: string;
   const when = meal.loggedAt ? timeOfDay(meal.loggedAt, tz) : meal.plannedMinute !== null ? `planned ${clock(meal.plannedMinute)}` : null;
 
   async function remove(e: EntryView) {
-    const res = await deleteEntryAction({ id: e.id, baseVersion: e.version });
+    const input = { id: e.id, baseVersion: e.version };
+    const res = await mutate({ name: "food.delete", payload: input, fallback: undefined }, () => deleteEntryAction(input));
     if (!res.ok) {
       toast(res.error, { type: "error" });
       if (res.code === "conflict") router.refresh();

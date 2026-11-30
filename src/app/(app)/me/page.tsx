@@ -42,6 +42,7 @@ async function MeContent() {
           lengthUnit={me.settings.lengthUnit}
         />
         <LinkRow href="/me/notifications" title="Notifications" detail="Reminders, quiet hours and pausing" />
+        <LinkRow href="/me/sync" title="Sync & offline" detail="Pending changes and conflicts" />
         <InfoRow title="Data export" detail="Arrives in a later update" />
       </MeSection>
 

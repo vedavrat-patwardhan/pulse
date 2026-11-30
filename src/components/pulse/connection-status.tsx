@@ -1,29 +1,8 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
-import { Badge } from "@/components/badge";
+import { SyncStatusPill } from "./sync/sync-status-pill";
 
-const subscribe = (onChange: () => void) => {
-  window.addEventListener("online", onChange);
-  window.addEventListener("offline", onChange);
-  return () => {
-    window.removeEventListener("online", onChange);
-    window.removeEventListener("offline", onChange);
-  };
-};
-
-/** Real network state only (navigator.onLine). Sync status arrives with Phase 7. */
+/** The shell's connection pill: shows real sync status and links to /me/sync. */
 export function ConnectionStatus({ className }: { className?: string }) {
-  const online = useSyncExternalStore(
-    subscribe,
-    () => navigator.onLine,
-    () => true,
-  );
-  return (
-    <span role="status" className={className}>
-      <Badge tone={online ? "success" : "warning"} dot size="sm">
-        {online ? "Online" : "Offline"}
-      </Badge>
-    </span>
-  );
+  return <SyncStatusPill className={className} />;
 }

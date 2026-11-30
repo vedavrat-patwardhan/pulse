@@ -3,6 +3,7 @@
 import { Trash2 } from "lucide-react";
 import { useState } from "react";
 import { uuidv7 } from "uuidv7";
+import { mutate } from "@/offline/mutate";
 import { addMeasurementAction, deleteMeasurementAction, updateMeasurementAction } from "@/app/(app)/me/body/actions";
 import { Button } from "@/components/button";
 import { DatePicker } from "@/components/date-picker";
@@ -100,7 +101,10 @@ export function MeasurementSheet({ open, onOpenChange, tz, today, lengthUnit, en
       notes: notes.trim() || null,
     };
     const saved = await run(() =>
-      entry ? updateMeasurementAction({ ...payload, id: entry.id, baseVersion: entry.version }) : addMeasurementAction({ ...payload, id: newId }),
+      entry
+        ? updateMeasurementAction({ ...payload, id: entry.id, baseVersion: entry.version })
+        : // `true`: a queued add counts as saved (run() resolves to the data, null means failure).
+          mutate({ name: "measurement.add", payload: { ...payload, id: newId }, fallback: true as const }, () => addMeasurementAction({ ...payload, id: newId })),
     );
     setSaving(false);
     if (saved) {

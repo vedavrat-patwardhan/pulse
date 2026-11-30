@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { updateEntryQuantityAction } from "@/app/(app)/nutrition/actions";
+import { mutate } from "@/offline/mutate";
 import { Button } from "@/components/button";
 import { Dialog } from "@/components/dialog";
 import { StepperInput } from "@/components/stepper-input";
@@ -53,12 +54,13 @@ function Form({ entry, onClose }: { entry: EntryView; onClose: () => void }) {
   async function save() {
     setPending(true);
     setError(null);
-    const res = await updateEntryQuantityAction({
+    const input = {
       id: entry.id,
       baseVersion: entry.version,
       quantity,
       ...(portion ? { unit: portion.unit, servingId: portion.servingId } : {}),
-    });
+    };
+    const res = await mutate({ name: "food.updateQuantity", payload: input, fallback: undefined }, () => updateEntryQuantityAction(input));
     setPending(false);
     if (!res.ok) {
       setError(res.error);

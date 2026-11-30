@@ -1,12 +1,32 @@
 "use client";
 
-import { useCallback, useOptimistic, useTransition } from "react";
+import { useCallback, useMemo, useOptimistic, useTransition } from "react";
 import { uuidv7 } from "uuidv7";
 import { logWaterAction, undoWaterAction } from "@/app/(app)/nutrition/actions";
 import { toast } from "@/components/toast-stack";
 import type { WaterLogView } from "@/modules/nutrition/types";
+import { usePendingOps } from "@/offline/hooks";
+import { mutate } from "@/offline/mutate";
+import type { QueuedOp } from "@/offline/types";
 
 type Event = { type: "add"; log: WaterLogView } | { type: "remove"; id: string };
+
+const isWaterOp = (op: QueuedOp) => op.name === "water.log" || op.name === "water.undo";
+
+/** Server logs plus changes saved on this device but not synced yet, so offline taps stay visible. */
+function withPending(server: WaterLogView[], pending: QueuedOp[]): WaterLogView[] {
+  let list = server;
+  for (const op of pending) {
+    const id = String(op.payload.id);
+    if (op.name === "water.log") {
+      if (!list.some((l) => l.id === id)) {
+        const at = typeof op.payload.at === "string" ? op.payload.at : new Date(op.createdAt).toISOString();
+        list = [...list, { id, amountMl: Number(op.payload.amountMl), loggedAt: at }];
+      }
+    } else list = list.filter((l) => l.id !== id);
+  }
+  return list;
+}
 
 /**
  * Optimistic water log list. `log(ml)` appends instantly and rejects (after toasting) if the server
@@ -14,7 +34,9 @@ type Event = { type: "add"; log: WaterLogView } | { type: "remove"; id: string }
  */
 export function useWater(serverLogs: WaterLogView[]) {
   const [, startTransition] = useTransition();
-  const [logs, apply] = useOptimistic(serverLogs, (list, e: Event) =>
+  const pendingOps = usePendingOps(isWaterOp);
+  const base = useMemo(() => withPending(serverLogs, pendingOps), [serverLogs, pendingOps]);
+  const [logs, apply] = useOptimistic(base, (list, e: Event) =>
     e.type === "add" ? [...list, e.log] : list.filter((l) => l.id !== e.id),
   );
   const totalMl = logs.reduce((n, l) => n + l.amountMl, 0);
@@ -24,9 +46,13 @@ export function useWater(serverLogs: WaterLogView[]) {
       new Promise<void>((resolve, reject) => {
         const id = uuidv7();
         startTransition(async () => {
-          apply({ type: "add", log: { id, amountMl, loggedAt: new Date().toISOString() } });
+          const at = new Date().toISOString();
+          apply({ type: "add", log: { id, amountMl, loggedAt: at } });
           try {
-            const res = await logWaterAction({ id, amountMl });
+            const res = await mutate(
+              { name: "water.log", payload: { id, amountMl, at }, fallback: undefined },
+              () => logWaterAction({ id, amountMl, at }),
+            );
             if (res.ok) resolve();
             else {
               toast(res.error, { type: "error" });
@@ -47,7 +73,7 @@ export function useWater(serverLogs: WaterLogView[]) {
         startTransition(async () => {
           apply({ type: "remove", id });
           try {
-            const res = await undoWaterAction({ id });
+            const res = await mutate({ name: "water.undo", payload: { id }, fallback: undefined }, () => undoWaterAction({ id }));
             if (res.ok) resolve();
             else {
               toast(res.error, { type: "error" });

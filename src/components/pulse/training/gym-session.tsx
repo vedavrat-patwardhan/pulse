@@ -20,6 +20,7 @@ import { Sheet } from "@/components/sheet";
 import { StepperInput } from "@/components/stepper-input";
 import { Textarea } from "@/components/textarea";
 import { toast } from "@/components/toast-stack";
+import { mutate } from "@/offline/mutate";
 import type { ExerciseView, SessionExerciseView, SessionView, SetView } from "@/modules/training";
 import { FinishPain } from "./finish-pain";
 import { useSecondClock } from "../today/use-clock";
@@ -123,9 +124,11 @@ export function GymSession({ session }: { session: SessionView }) {
       return rest;
     });
     rest.start(focus.target?.restSec ?? 90);
-    const res = await run(() => logSetAction({
-      id, sessionExerciseId: focus.id, kind: "working", reps: optimistic.reps, weightKg: optimistic.weightKg, durationSec: optimistic.durationSec, rpe: optimistic.rpe,
-    }));
+    const input = {
+      id, sessionExerciseId: focus.id, kind: "working" as const, reps: optimistic.reps, weightKg: optimistic.weightKg, durationSec: optimistic.durationSec, rpe: optimistic.rpe,
+    };
+    // Offline the set is queued (same id) and shows from `pending` until it syncs; no PR check until then.
+    const res = await run(() => mutate({ name: "set.log", payload: input, fallback: { set: optimistic, prs: [] } }, () => logSetAction(input)));
     if (!res) {
       setPending((p) => {
         const { [id]: _drop, ...others } = p;
@@ -140,7 +143,8 @@ export function GymSession({ session }: { session: SessionView }) {
   };
 
   const deleteSet = async (s: SetView) => {
-    if (await run(() => deleteSetAction({ id: s.id, baseVersion: s.version }))) refresh();
+    const input = { id: s.id, baseVersion: s.version };
+    if (await run(() => mutate({ name: "set.delete", payload: input, fallback: undefined }, () => deleteSetAction(input)))) refresh();
   };
 
   const pick = async (e: ExerciseView) => {

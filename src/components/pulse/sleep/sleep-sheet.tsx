@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { uuidv7 } from "uuidv7";
 import { deleteSleepLogAction, upsertSleepLogAction } from "@/app/(app)/me/sleep/actions";
+import { mutate } from "@/offline/mutate";
 import { Button } from "@/components/button";
 import { DatePicker } from "@/components/date-picker";
 import { RatingInput } from "@/components/rating-input";
@@ -93,7 +94,7 @@ function SleepForm({
     setError(null);
     startTransition(async () => {
       try {
-        const res = await upsertSleepLogAction({
+        const input = {
           id: existing?.id ?? newId,
           wakeDate,
           bedtime: bed,
@@ -103,10 +104,11 @@ function SleepForm({
           quality,
           notes: notes.trim() || null,
           baseVersion: existing?.version,
-        });
+        };
+        const res = await mutate({ name: "sleep.upsert", payload: input, fallback: undefined }, () => upsertSleepLogAction(input));
         if (!res.ok) return settle(res);
-        toast(existing ? "Sleep updated" : "Sleep logged", { type: "success" });
-        onSaved?.(res.data);
+        if (!res.queued) toast(existing ? "Sleep updated" : "Sleep logged", { type: "success" });
+        if (res.data) onSaved?.(res.data);
         onClose();
       } catch {
         setError("Couldn't reach the server. Try again.");

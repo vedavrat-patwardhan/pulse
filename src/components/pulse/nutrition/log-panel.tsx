@@ -21,6 +21,7 @@ import { StepperInput } from "@/components/stepper-input";
 import { Tabs } from "@/components/tabs";
 import { toast } from "@/components/toast-stack";
 import { addDays } from "@/lib/local-date";
+import { mutate } from "@/offline/mutate";
 import { MEAL_LABEL, macrosFor, scaleMacros, type MealType } from "@/modules/nutrition/domain/nutrition";
 import type { FoodView, RecipeView, SavedMealView } from "@/modules/nutrition/types";
 import { CustomFoodDialog } from "./custom-food-dialog";
@@ -61,7 +62,7 @@ export function LogPanel(props: LogPanelProps) {
       action: {
         label: "Undo",
         onClick: () => {
-          void deleteEntryAction({ id, baseVersion: 1 }).then((r) => {
+          void mutate({ name: "food.delete", payload: { id, baseVersion: 1 }, fallback: undefined }, () => deleteEntryAction({ id, baseVersion: 1 })).then((r) => {
             if (r.ok) {
               setAdded((n) => Math.max(0, n - 1));
               router.refresh();
@@ -252,13 +253,14 @@ function Stage({
     setPending(true);
     setError(null);
     const id = uuidv7();
-    const res = await logFoodAction({
+    const input = {
       id,
       localDate: date,
       mealType: meal,
       ...(food && portion ? { foodId: food.id, unit: portion.unit, servingId: portion.servingId } : { recipeId: recipe!.id, unit: "serving" as const }),
       quantity,
-    });
+    };
+    const res = await mutate({ name: "food.log", payload: input, fallback: undefined }, () => logFoodAction(input));
     setPending(false);
     if (!res.ok) return void setError(res.error);
     onAdded(name, id);
@@ -347,14 +349,15 @@ function QuickAddDialog({
     setPending(true);
     setError(null);
     const id = uuidv7();
-    const res = await logFoodAction({
+    const input = {
       id,
       localDate: date,
       mealType: meal,
       custom: { name: f.name.trim(), kcal: Number(f.kcal), proteinG: Number(f.p || 0), carbsG: Number(f.c || 0), fatG: Number(f.fat || 0) },
       quantity: 1,
-      unit: "serving",
-    });
+      unit: "serving" as const,
+    };
+    const res = await mutate({ name: "food.log", payload: input, fallback: undefined }, () => logFoodAction(input));
     setPending(false);
     if (!res.ok) return void setError(res.error);
     onAdded(f.name.trim(), id);

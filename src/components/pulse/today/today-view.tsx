@@ -24,6 +24,7 @@ import { useNow } from "../use-now";
 import { AddActivitySheet } from "./add-activity-sheet";
 import { sortActivities, type ActivityView } from "./activity-model";
 import { NowCard } from "./now-card";
+import { OfflineBanner } from "./offline-banner";
 import { QuickLog } from "./quick-log";
 import { mealTypeForMinute, quickLogFlags, type TodayExtras } from "./today-model";
 import { TodayNumbers } from "./today-numbers";
@@ -119,6 +120,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
   if (activities.length === 0) {
     return (
       <>
+        <OfflineBanner />
         <EmptyState
           scene="inbox"
           title="No plan for this day"
@@ -141,6 +143,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
 
   return (
     <div className="motion-fade">
+      <OfflineBanner />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-x-10">
         <div className="space-y-8 lg:col-start-1">
           <NowCard
@@ -260,6 +263,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
           localDate={date}
           initial={checkInData.data}
           onSaved={onCheckInSaved}
+          onQueued={onCheckInSaved}
         />
       )}
       {sleep.ok && (
