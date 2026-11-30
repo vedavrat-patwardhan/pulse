@@ -4,7 +4,7 @@ import { Avatar } from "@/components/avatar";
 import { PageHeader } from "@/components/page-header";
 import { getMeSummary } from "@/components/pulse/me/me-data";
 import { profileLine, sleepRowSummary, stepsRowSummary } from "@/components/pulse/me/me-logic";
-import { InfoRow, LinkRow, MeSection } from "@/components/pulse/me/me-rows";
+import { LinkRow, MeSection } from "@/components/pulse/me/me-rows";
 import { MeSettings } from "@/components/pulse/me/me-settings";
 import { MeSkeleton } from "@/components/pulse/me/me-skeleton";
 import { getAppCtx } from "@/lib/get-ctx";
@@ -43,7 +43,8 @@ async function MeContent() {
         />
         <LinkRow href="/me/notifications" title="Notifications" detail="Reminders, quiet hours and pausing" />
         <LinkRow href="/me/sync" title="Sync & offline" detail="Pending changes and conflicts" />
-        <InfoRow title="Data export" detail="Arrives in a later update" />
+        <LinkRow href="/me/export" title="Data export" detail="Download your data as JSON or CSV" />
+        <LinkRow href="/me/api" title="API access" detail="Personal tokens for reading your data" />
       </MeSection>
 
       <MeSection title="Account">

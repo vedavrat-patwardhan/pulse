@@ -1,4 +1,4 @@
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { redirectWithCookies, updateSession } from "@/lib/supabase/proxy";
 
 const APP_PREFIXES = ["/onboarding", "/today", "/plan", "/train", "/nutrition", "/insights", "/me"];
@@ -8,8 +8,20 @@ function isAppRoute(pathname: string): boolean {
 }
 
 export async function proxy(request: NextRequest) {
-  const { response, signedIn } = await updateSession(request);
   const { pathname, search } = request.nextUrl;
+
+  // The token API authenticates itself and answers with JSON errors: never a session lookup or a /login redirect.
+  if (pathname === "/api/v1" || pathname.startsWith("/api/v1/")) return NextResponse.next();
+
+  const { response, signedIn } = await updateSession(request);
+
+  // Data export needs a session; a download link must get a JSON 401, not the login page.
+  if (!signedIn && (pathname === "/api/export" || pathname.startsWith("/api/export/"))) {
+    return NextResponse.json(
+      { error: { code: "unauthorized", message: "Sign in to export your data." } },
+      { status: 401, headers: { "Cache-Control": "no-store" } },
+    );
+  }
 
   if (!signedIn && isAppRoute(pathname)) {
     const url = request.nextUrl.clone();
