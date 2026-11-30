@@ -118,6 +118,22 @@
     filter: blur(4px);
     }
   }
+  @keyframes ui-sheen {
+  from {
+    mask-position: 150% 0;
+    }
+  to {
+    mask-position: -50% 0;
+    }
+  }
+  @keyframes ui-indeterminate {
+  from {
+    transform: translateX(-100%);
+    }
+  to {
+    transform: translateX(340%);
+    }
+  }
 }
 
 /* PULSE tokens, light only (docs/04-ui-blueprint.md). */
