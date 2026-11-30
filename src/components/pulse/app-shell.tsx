@@ -1,0 +1,96 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useState, useSyncExternalStore } from "react";
+import { Avatar } from "@/components/avatar";
+import { Sidebar, type SidebarItem } from "@/components/sidebar";
+import { BottomTabs } from "./bottom-tabs";
+import { ConnectionStatus } from "./connection-status";
+import { LocalDate } from "./local-date";
+import { ME_NAV, PRIMARY_NAV, activeNavId } from "./nav-items";
+
+const TABLET = "(max-width: 1023px)";
+const subscribeTablet = (onChange: () => void) => {
+  const mq = window.matchMedia(TABLET);
+  mq.addEventListener("change", onChange);
+  return () => mq.removeEventListener("change", onChange);
+};
+
+const toItem = ({ id, label, href, icon }: (typeof PRIMARY_NAV)[number] | typeof ME_NAV): SidebarItem => ({
+  id,
+  label,
+  href,
+  icon,
+});
+const SECTIONS = [{ id: "primary", items: PRIMARY_NAV.map(toItem) }];
+const FOOTER = [toItem(ME_NAV)];
+
+function Brand() {
+  return (
+    <div className="leading-tight">
+      <span className="font-display text-xl font-medium tracking-wide text-foreground">PULSE</span>
+      <span className="block text-[11px] text-muted-foreground">Your health. Your rhythm.</span>
+    </div>
+  );
+}
+
+export function AppShell({ email, children }: { email: string | null; children: React.ReactNode }) {
+  const pathname = usePathname();
+  const tablet = useSyncExternalStore(
+    subscribeTablet,
+    () => window.matchMedia(TABLET).matches,
+    () => false,
+  );
+  // A manual fold applies only within the breakpoint it was made in; crossing one returns to the default.
+  const [manual, setManual] = useState<{ tablet: boolean; value: boolean } | null>(null);
+  const collapsed = manual && manual.tablet === tablet ? manual.value : tablet;
+
+  return (
+    <Sidebar
+      className="h-dvh max-md:[&>aside]:hidden"
+      label="Primary"
+      sections={SECTIONS}
+      footer={FOOTER}
+      value={activeNavId(pathname)}
+      linkAs={Link}
+      brand={<Brand />}
+      collapsed={collapsed}
+      onCollapsedChange={(value) => setManual({ tablet, value })}
+      drawerBelow={0}
+      resizable={false}
+      shortcut={false}
+    >
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-50 focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:text-primary-foreground"
+      >
+        Skip to content
+      </a>
+      <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4 md:hidden">
+        <LocalDate className="font-display text-lg tabular" />
+        <div className="flex items-center gap-3">
+          <ConnectionStatus />
+          <Link
+            href="/me"
+            aria-label="Me"
+            className="inline-flex size-11 items-center justify-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <Avatar name={email ?? "Me"} size="sm" />
+          </Link>
+        </div>
+      </header>
+      <div className="hidden shrink-0 justify-end px-6 pt-4 md:flex">
+        <ConnectionStatus />
+      </div>
+      <main
+        id="main"
+        tabIndex={-1}
+        className="min-h-0 flex-1 overflow-y-auto pb-[calc(3.5rem+env(safe-area-inset-bottom)+1rem)] outline-none md:pb-8"
+      >
+        <div className="mx-auto w-full max-w-[1200px] px-4 md:px-6">{children}</div>
+      </main>
+      <BottomTabs />
+    </Sidebar>
+  );
+}
