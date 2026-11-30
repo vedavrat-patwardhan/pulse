@@ -20,11 +20,10 @@ function SectionSkeleton() {
     </div>
   );
 }
-const load = { ssr: false, loading: () => <SectionSkeleton /> } as const;
-const BodySection = dynamic(() => import("./sections").then((m) => m.BodySection), load);
-const TrainingSection = dynamic(() => import("./sections").then((m) => m.TrainingSection), load);
-const HabitsSection = dynamic(() => import("./sections").then((m) => m.HabitsSection), load);
-const NutritionSection = dynamic(() => import("./sections").then((m) => m.NutritionSection), load);
+const BodySection = dynamic(() => import("./sections").then((m) => m.BodySection), { ssr: false, loading: () => <SectionSkeleton /> });
+const TrainingSection = dynamic(() => import("./sections").then((m) => m.TrainingSection), { ssr: false, loading: () => <SectionSkeleton /> });
+const HabitsSection = dynamic(() => import("./sections").then((m) => m.HabitsSection), { ssr: false, loading: () => <SectionSkeleton /> });
+const NutritionSection = dynamic(() => import("./sections").then((m) => m.NutritionSection), { ssr: false, loading: () => <SectionSkeleton /> });
 
 export function InsightsView({
   data,
