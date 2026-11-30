@@ -214,6 +214,11 @@ model UserProfile {
   pushSubscriptions        PushSubscription[]
   apiTokens                ApiToken[]
   apiAccessLogs            ApiAccessLog[]
+  vacations                Vacation[]
+  assistantConversations   AssistantConversation[]
+  assistantMessages        AssistantMessage[]
+  assistantActions         AssistantAction[]
+  assistantFiles           AssistantFile[]
 
   @@map("user_profile")
 }
@@ -1552,4 +1557,113 @@ model RateLimitWindow {
 
   @@id([key, windowStart])
   @@map("rate_limit_window")
+}
+
+// ===========================================================================
+// Vacation mode + Tempo (AI companion)
+// ===========================================================================
+
+/// A period when the user is away: reminders are suppressed and days are
+/// tracked as inactive (excluded from adherence), not as missed.
+model Vacation {
+  id        String    @id @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  startDate DateTime  @map("start_date") @db.Date
+  endDate   DateTime  @map("end_date") @db.Date
+  note      String?
+  version   Int       @default(1)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, startDate, endDate])
+  @@map("vacation")
+}
+
+enum AssistantRole {
+  user
+  assistant
+
+  @@map("assistant_role")
+}
+
+model AssistantConversation {
+  id            String   @id @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  title         String?
+  lastMessageAt DateTime @default(now()) @map("last_message_at") @db.Timestamptz(6)
+  /// Conversations (and any Anthropic Files they reference) are purged after this.
+  expiresAt     DateTime @map("expires_at") @db.Timestamptz(6)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user     UserProfile        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AssistantMessage[]
+  actions  AssistantAction[]
+  files    AssistantFile[]
+
+  @@index([userId, lastMessageAt])
+  @@index([expiresAt])
+  @@map("assistant_conversation")
+}
+
+/// Full API content blocks, stored verbatim (append-only) so thinking blocks and
+/// tool_use/tool_result pairs replay unchanged on the next turn.
+model AssistantMessage {
+  id             String        @id @db.Uuid
+  userId         String        @map("user_id") @db.Uuid
+  conversationId String        @map("conversation_id") @db.Uuid
+  seq            Int
+  role           AssistantRole
+  content        Json
+  /// Plain text shown in the UI for this message (user text or assistant answer).
+  displayText    String?       @map("display_text")
+  inputTokens    Int?          @map("input_tokens")
+  outputTokens   Int?          @map("output_tokens")
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user         UserProfile           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, seq])
+  @@index([userId, createdAt])
+  @@map("assistant_message")
+}
+
+/// One applied tool action, with what is needed to undo it.
+model AssistantAction {
+  id             String    @id @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  conversationId String    @map("conversation_id") @db.Uuid
+  tool           String
+  summary        String
+  /// Inverse operations (opaque to the client; interpreted server-side only).
+  undo           Json?
+  undoneAt       DateTime? @map("undone_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user         UserProfile           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("assistant_action")
+}
+
+/// Meal photos uploaded to the Anthropic Files API for a conversation; deleted with it.
+model AssistantFile {
+  id              String   @id @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  conversationId  String   @map("conversation_id") @db.Uuid
+  anthropicFileId String   @unique @map("anthropic_file_id")
+  mediaType       String   @map("media_type")
+  bytes           Int
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user         UserProfile           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("assistant_file")
 }
