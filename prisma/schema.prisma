@@ -1,0 +1,377 @@
+// PULSE data model, Phase 2 entities (docs/03-data-model.md).
+// Conventions: uuid ids, timestamptz instants, localDate as date, minutes as Int,
+// version + deletedAt on editable rows. Client-creatable entities have no DB id
+// default: the app supplies a UUIDv7.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Sex {
+  male
+  female
+  other
+
+  @@map("sex")
+}
+
+enum DietPattern {
+  eggetarian
+  vegetarian
+  vegan
+  non_vegetarian
+  pescatarian
+  other
+
+  @@map("diet_pattern")
+}
+
+enum RoutineCategory {
+  wake
+  hydration
+  breathwork
+  mobility
+  gym
+  run
+  yoga
+  meal
+  work
+  walk
+  wind_down
+  sleep
+  check_in
+  custom
+
+  @@map("routine_category")
+}
+
+enum ActivityStatus {
+  upcoming
+  in_progress
+  paused
+  completed
+  skipped
+
+  @@map("activity_status")
+}
+
+enum ActivityEventType {
+  started
+  paused
+  resumed
+  completed
+  skipped
+  rescheduled
+  reopened
+  time_corrected
+  note
+
+  @@map("activity_event_type")
+}
+
+enum ActivityEventReason {
+  late_wake
+  overran
+  manual
+
+  @@map("activity_event_reason")
+}
+
+enum AuditAction {
+  create
+  update
+  delete
+  restore
+  conflict_resolved
+  token_create
+  token_revoke
+  token_rotate
+
+  @@map("audit_action")
+}
+
+enum AuditActor {
+  user
+  sync
+  system
+  api
+
+  @@map("audit_actor")
+}
+
+enum SyncResultStatus {
+  applied
+  conflict
+  rejected
+
+  @@map("sync_result_status")
+}
+
+enum SyncResolution {
+  kept_server
+  kept_client
+  merged
+
+  @@map("sync_resolution")
+}
+
+/// id equals the Supabase auth.users id (FK added in the security migration).
+model UserProfile {
+  id                     String       @id @db.Uuid
+  displayName            String?      @map("display_name")
+  birthDate              DateTime?    @map("birth_date") @db.Date
+  heightCm               Float?       @map("height_cm")
+  sex                    Sex?
+  goals                  String[]
+  lifestyle              Json?
+  dietPattern            DietPattern? @map("diet_pattern")
+  dietNotes              String?      @map("diet_notes")
+  exerciseConsiderations String?      @map("exercise_considerations")
+  onboardedAt            DateTime?    @map("onboarded_at") @db.Timestamptz(6)
+  version                Int          @default(1)
+  createdAt              DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  settings         UserSettings?
+  targetHistory    TargetHistory[]
+  routineTemplates RoutineTemplate[]
+  routineItems     RoutineItem[]
+  dailyPlans       DailyPlan[]
+  plannedActivity  PlannedActivity[]
+  activityEvents   ActivityEvent[]
+  auditLogs        AuditLog[]
+  syncMetadata     SyncMetadata[]
+  syncConflicts    SyncConflict[]
+
+  @@map("user_profile")
+}
+
+model UserSettings {
+  id                    String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId                String   @unique @map("user_id") @db.Uuid
+  timezone              String   @default("Asia/Kolkata")
+  unitPrefs             Json     @default("{\"length\": \"cm\", \"weight\": \"kg\"}") @map("unit_prefs")
+  weekStartsOn          Int      @default(1) @map("week_starts_on")
+  kcalTarget            Int?     @map("kcal_target")
+  proteinMinG           Int?     @map("protein_min_g")
+  proteinMaxG           Int?     @map("protein_max_g")
+  fatMinG               Int?     @map("fat_min_g")
+  fatMaxG               Int?     @map("fat_max_g")
+  fibreTargetG          Int?     @map("fibre_target_g")
+  waterTargetMl         Int?     @map("water_target_ml")
+  stepsTarget           Int?     @map("steps_target")
+  sleepTargetMinMin     Int?     @map("sleep_target_min_min")
+  sleepTargetMaxMin     Int?     @map("sleep_target_max_min")
+  wakeMinute            Int?     @map("wake_minute")
+  bedMinute             Int?     @map("bed_minute")
+  quietHoursStartMinute Int?     @map("quiet_hours_start_minute")
+  quietHoursEndMinute   Int?     @map("quiet_hours_end_minute")
+  version               Int      @default(1)
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_settings")
+}
+
+model TargetHistory {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  effectiveFrom DateTime @map("effective_from") @db.Date
+  snapshot      Json
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, effectiveFrom])
+  @@map("target_history")
+}
+
+model RoutineTemplate {
+  id         String    @id @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  name       String
+  recurrence Json
+  priority   Int       @default(0)
+  active     Boolean   @default(true)
+  version    Int       @default(1)
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user       UserProfile   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items      RoutineItem[]
+  dailyPlans DailyPlan[]
+
+  @@index([userId, active])
+  @@map("routine_template")
+}
+
+model RoutineItem {
+  id          String          @id @db.Uuid
+  userId      String          @map("user_id") @db.Uuid
+  templateId  String          @map("template_id") @db.Uuid
+  title       String
+  category    RoutineCategory
+  startMinute Int             @map("start_minute")
+  durationMin Int             @map("duration_min")
+  isFixed     Boolean         @default(false) @map("is_fixed")
+  isOptional  Boolean         @default(false) @map("is_optional")
+  sortOrder   Int             @default(0) @map("sort_order")
+  description String?
+  links       Json?
+  version     Int             @default(1)
+  deletedAt   DateTime?       @map("deleted_at") @db.Timestamptz(6)
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user       UserProfile       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  template   RoutineTemplate   @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  activities PlannedActivity[]
+
+  @@index([userId, templateId, startMinute])
+  @@map("routine_item")
+}
+
+model DailyPlan {
+  id               String   @id @db.Uuid
+  userId           String   @map("user_id") @db.Uuid
+  localDate        DateTime @map("local_date") @db.Date
+  sourceTemplateId String?  @map("source_template_id") @db.Uuid
+  generatedAt      DateTime @default(now()) @map("generated_at") @db.Timestamptz(6)
+  notes            String?
+  version          Int      @default(1)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user           UserProfile       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sourceTemplate RoutineTemplate?  @relation(fields: [sourceTemplateId], references: [id], onDelete: SetNull)
+  activities     PlannedActivity[]
+
+  @@unique([userId, localDate])
+  @@index([sourceTemplateId])
+  @@map("daily_plan")
+}
+
+model PlannedActivity {
+  id                 String          @id @db.Uuid
+  userId             String          @map("user_id") @db.Uuid
+  dailyPlanId        String          @map("daily_plan_id") @db.Uuid
+  routineItemId      String?         @map("routine_item_id") @db.Uuid
+  title              String
+  category           RoutineCategory
+  plannedStartMinute Int             @map("planned_start_minute")
+  plannedEndMinute   Int             @map("planned_end_minute")
+  isFixed            Boolean         @default(false) @map("is_fixed")
+  isOptional         Boolean         @default(false) @map("is_optional")
+  sortOrder          Int             @default(0) @map("sort_order")
+  description        String?
+  status             ActivityStatus  @default(upcoming)
+  actualStartAt      DateTime?       @map("actual_start_at") @db.Timestamptz(6)
+  actualEndAt        DateTime?       @map("actual_end_at") @db.Timestamptz(6)
+  pausedMs           Int             @default(0) @map("paused_ms")
+  actualDurationMin  Int?            @map("actual_duration_min")
+  durationOverridden Boolean         @default(false) @map("duration_overridden")
+  // Soft links: TrainingSession / Meal tables arrive in later phases (FKs added then).
+  trainingSessionId  String?         @map("training_session_id") @db.Uuid
+  mealId             String?         @map("meal_id") @db.Uuid
+  notes              String?
+  rescheduledCount   Int             @default(0) @map("rescheduled_count")
+  version            Int             @default(1)
+  deletedAt          DateTime?       @map("deleted_at") @db.Timestamptz(6)
+  createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user        UserProfile     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dailyPlan   DailyPlan       @relation(fields: [dailyPlanId], references: [id], onDelete: Cascade)
+  routineItem RoutineItem?    @relation(fields: [routineItemId], references: [id], onDelete: SetNull)
+  events      ActivityEvent[]
+
+  @@index([userId, dailyPlanId, plannedStartMinute])
+  @@index([routineItemId])
+  @@map("planned_activity")
+}
+
+/// Append-only history: no version / updatedAt / deletedAt.
+model ActivityEvent {
+  id              String               @id @db.Uuid
+  userId          String               @map("user_id") @db.Uuid
+  activityId      String               @map("activity_id") @db.Uuid
+  type            ActivityEventType
+  at              DateTime             @db.Timestamptz(6)
+  fromStartMinute Int?                 @map("from_start_minute")
+  toStartMinute   Int?                 @map("to_start_minute")
+  fromEndMinute   Int?                 @map("from_end_minute")
+  toEndMinute     Int?                 @map("to_end_minute")
+  reason          ActivityEventReason?
+  batchId         String?              @map("batch_id") @db.Uuid
+  payload         Json?
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user     UserProfile     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  activity PlannedActivity @relation(fields: [activityId], references: [id], onDelete: Cascade)
+
+  @@index([userId, activityId, at])
+  @@index([userId, batchId])
+  @@map("activity_event")
+}
+
+model AuditLog {
+  id       String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId   String      @map("user_id") @db.Uuid
+  entity   String
+  entityId String?     @map("entity_id") @db.Uuid
+  action   AuditAction
+  before   Json?
+  after    Json?
+  actor    AuditActor
+  at       DateTime    @default(now()) @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, at])
+  @@index([userId, entity, entityId, at])
+  @@map("audit_log")
+}
+
+model SyncMetadata {
+  opId          String           @id @map("op_id") @db.Uuid
+  userId        String           @map("user_id") @db.Uuid
+  deviceId      String           @map("device_id")
+  entity        String
+  entityId      String           @map("entity_id") @db.Uuid
+  appliedAt     DateTime         @default(now()) @map("applied_at") @db.Timestamptz(6)
+  resultVersion Int?             @map("result_version")
+  resultStatus  SyncResultStatus @map("result_status")
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, entity, entityId])
+  @@index([userId, appliedAt])
+  @@map("sync_metadata")
+}
+
+model SyncConflict {
+  id             String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String          @map("user_id") @db.Uuid
+  entity         String
+  entityId       String          @map("entity_id") @db.Uuid
+  clientPayload  Json            @map("client_payload")
+  serverSnapshot Json            @map("server_snapshot")
+  detectedAt     DateTime        @default(now()) @map("detected_at") @db.Timestamptz(6)
+  resolvedAt     DateTime?       @map("resolved_at") @db.Timestamptz(6)
+  resolution     SyncResolution?
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, resolvedAt])
+  @@index([userId, entity, entityId])
+  @@map("sync_conflict")
+}
