@@ -179,6 +179,29 @@ model UserProfile {
   healthMetrics    HealthMetric[]
   bodyMeasurements BodyMeasurement[]
 
+  exercises                Exercise[]
+  trainingPlans            TrainingPlan[]
+  trainingPhases           TrainingPhase[]
+  trainingWeeks            TrainingWeek[]
+  trainingWeekSessions     TrainingWeekSession[]
+  sessionTemplates         SessionTemplate[]
+  sessionTemplateExercises SessionTemplateExercise[]
+  trainingSessions         TrainingSession[]
+  sessionExercises         SessionExercise[]
+  exerciseSets             ExerciseSet[]
+  runIntervals             RunInterval[]
+  personalRecords          PersonalRecord[]
+  foodItems                FoodItem[]
+  foodServings             FoodServing[]
+  foodFavourites           FoodFavourite[]
+  savedRecipes             SavedRecipe[]
+  recipeIngredients        RecipeIngredient[]
+  savedMeals               SavedMeal[]
+  savedMealItems           SavedMealItem[]
+  meals                    Meal[]
+  mealEntries              MealEntry[]
+  waterLogs                WaterLog[]
+
   @@map("user_profile")
 }
 
@@ -312,7 +335,6 @@ model PlannedActivity {
   pausedMs           Int             @default(0) @map("paused_ms")
   actualDurationMin  Int?            @map("actual_duration_min")
   durationOverridden Boolean         @default(false) @map("duration_overridden")
-  // Soft links: TrainingSession / Meal tables arrive in later phases (FKs added then).
   trainingSessionId  String?         @map("training_session_id") @db.Uuid
   mealId             String?         @map("meal_id") @db.Uuid
   notes              String?
@@ -322,10 +344,12 @@ model PlannedActivity {
   createdAt          DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  user        UserProfile     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  dailyPlan   DailyPlan       @relation(fields: [dailyPlanId], references: [id], onDelete: Cascade)
-  routineItem RoutineItem?    @relation(fields: [routineItemId], references: [id], onDelete: SetNull)
-  events      ActivityEvent[]
+  user            UserProfile      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  dailyPlan       DailyPlan        @relation(fields: [dailyPlanId], references: [id], onDelete: Cascade)
+  routineItem     RoutineItem?     @relation(fields: [routineItemId], references: [id], onDelete: SetNull)
+  trainingSession TrainingSession? @relation(fields: [trainingSessionId], references: [id], onDelete: SetNull)
+  meal            Meal?            @relation(fields: [mealId], references: [id], onDelete: SetNull)
+  events          ActivityEvent[]
 
   @@index([userId, dailyPlanId, plannedStartMinute])
   @@index([routineItemId])
@@ -462,4 +486,681 @@ model BodyMeasurement {
   @@unique([userId, source, externalId])
   @@index([userId, site, measuredAt])
   @@map("body_measurement")
+}
+
+// ===========================================================================
+// Phase 4: Training (docs/03-data-model.md "Training")
+// Reference rows (Exercise, FoodItem, FoodServing) with userId NULL are
+// app-provided defaults; non-null userId = user-created.
+// ===========================================================================
+
+enum ExerciseKind {
+  strength
+  cardio
+  asana
+  mobility
+  stretch
+  breathwork
+
+  @@map("exercise_kind")
+}
+
+enum LoadType {
+  weight
+  bodyweight
+  assisted
+  time
+  distance
+
+  @@map("load_type")
+}
+
+enum SessionKind {
+  gym
+  run
+  yoga
+  mobility
+  breathwork
+  rest
+
+  @@map("session_kind")
+}
+
+enum TrainingPlanStatus {
+  draft
+  active
+  completed
+  archived
+
+  @@map("training_plan_status")
+}
+
+enum SessionStatus {
+  in_progress
+  completed
+  abandoned
+
+  @@map("session_status")
+}
+
+enum SetKind {
+  warmup
+  working
+  drop
+  failure
+
+  @@map("set_kind")
+}
+
+enum RunEnvironment {
+  outdoor
+  treadmill
+
+  @@map("run_environment")
+}
+
+enum RunType {
+  easy
+  run_walk
+  tempo
+  long
+  recovery
+
+  @@map("run_type")
+}
+
+enum IntervalType {
+  warmup
+  run
+  walk
+  cooldown
+
+  @@map("interval_type")
+}
+
+enum PersonalRecordType {
+  max_weight
+  est_1rm
+  max_reps
+  max_volume_session
+  max_duration
+  fastest_pace
+
+  @@map("personal_record_type")
+}
+
+model Exercise {
+  id               String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId           String?      @map("user_id") @db.Uuid
+  /// Stable key for app-provided rows (seed upserts); null for user-created.
+  slug             String?      @unique
+  name             String
+  kind             ExerciseKind
+  primaryMuscles   String[]     @map("primary_muscles")
+  secondaryMuscles String[]     @map("secondary_muscles")
+  equipment        String?
+  loadType         LoadType     @map("load_type")
+  isUnilateral     Boolean      @default(false) @map("is_unilateral")
+  defaultRestSec   Int?         @map("default_rest_sec")
+  instructions     String?
+  cautions         String?
+  mediaUrl         String?      @map("media_url")
+  version          Int          @default(1)
+  deletedAt        DateTime?    @map("deleted_at") @db.Timestamptz(6)
+  createdAt        DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user              UserProfile?              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  templateExercises SessionTemplateExercise[]
+  sessionExercises  SessionExercise[]         @relation("SessionExerciseExercise")
+  substitutedFrom   SessionExercise[]         @relation("SessionExerciseSubstitutedFrom")
+  personalRecords   PersonalRecord[]
+
+  @@index([userId, kind])
+  @@map("exercise")
+}
+
+model TrainingPlan {
+  id        String             @id @db.Uuid
+  userId    String             @map("user_id") @db.Uuid
+  name      String
+  startDate DateTime           @map("start_date") @db.Date
+  weeks     Int
+  status    TrainingPlanStatus @default(draft)
+  notes     String?
+  version   Int                @default(1)
+  deletedAt DateTime?          @map("deleted_at") @db.Timestamptz(6)
+  createdAt DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user             UserProfile       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  phases           TrainingPhase[]
+  weekRows         TrainingWeek[]
+  sessionTemplates SessionTemplate[]
+  sessions         TrainingSession[]
+
+  @@index([userId, status])
+  @@map("training_plan")
+}
+
+model TrainingPhase {
+  id        String   @id @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  planId    String   @map("plan_id") @db.Uuid
+  name      String
+  weekFrom  Int      @map("week_from")
+  weekTo    Int      @map("week_to")
+  focus     String?
+  sortOrder Int      @default(0) @map("sort_order")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user  UserProfile    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan  TrainingPlan   @relation(fields: [planId], references: [id], onDelete: Cascade)
+  weeks TrainingWeek[]
+
+  @@index([userId, planId])
+  @@map("training_phase")
+}
+
+model TrainingWeek {
+  id         String   @id @db.Uuid
+  userId     String   @map("user_id") @db.Uuid
+  planId     String   @map("plan_id") @db.Uuid
+  phaseId    String?  @map("phase_id") @db.Uuid
+  weekNumber Int      @map("week_number")
+  isDeload   Boolean  @default(false) @map("is_deload")
+  notes      String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user     UserProfile           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan     TrainingPlan          @relation(fields: [planId], references: [id], onDelete: Cascade)
+  phase    TrainingPhase?        @relation(fields: [phaseId], references: [id], onDelete: SetNull)
+  sessions TrainingWeekSession[]
+
+  @@unique([planId, weekNumber])
+  @@index([userId, planId])
+  @@map("training_week")
+}
+
+/// Which session template runs on which weekday of a given programme week,
+/// with an optional per-week run/mobility prescription override (progression).
+model TrainingWeekSession {
+  id                String   @id @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  weekId            String   @map("week_id") @db.Uuid
+  dayOfWeek         Int      @map("day_of_week")
+  sessionTemplateId String   @map("session_template_id") @db.Uuid
+  prescription      Json?
+  notes             String?
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user            UserProfile     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  week            TrainingWeek    @relation(fields: [weekId], references: [id], onDelete: Cascade)
+  sessionTemplate SessionTemplate @relation(fields: [sessionTemplateId], references: [id], onDelete: Cascade)
+
+  @@unique([weekId, dayOfWeek, sessionTemplateId])
+  @@index([userId, weekId])
+  @@map("training_week_session")
+}
+
+model SessionTemplate {
+  id                String      @id @db.Uuid
+  userId            String      @map("user_id") @db.Uuid
+  planId            String?     @map("plan_id") @db.Uuid
+  name              String
+  kind              SessionKind
+  targetDurationMin Int?        @map("target_duration_min")
+  /// Run: { blocks: [{ type: "run"|"walk"|"warmup"|"cooldown", sec }], repeat?: n }.
+  /// Yoga/mobility/breathwork: { steps: [{ exerciseId, durationSec?, reps?, notes? }] }.
+  prescription      Json?
+  notes             String?
+  version           Int         @default(1)
+  deletedAt         DateTime?   @map("deleted_at") @db.Timestamptz(6)
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user         UserProfile               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan         TrainingPlan?             @relation(fields: [planId], references: [id], onDelete: Cascade)
+  exercises    SessionTemplateExercise[]
+  weekSessions TrainingWeekSession[]
+  sessions     TrainingSession[]
+
+  @@index([userId, planId])
+  @@map("session_template")
+}
+
+model SessionTemplateExercise {
+  id                String   @id @db.Uuid
+  userId            String   @map("user_id") @db.Uuid
+  sessionTemplateId String   @map("session_template_id") @db.Uuid
+  exerciseId        String   @map("exercise_id") @db.Uuid
+  order             Int
+  targetSets        Int      @map("target_sets")
+  targetRepsMin     Int?     @map("target_reps_min")
+  targetRepsMax     Int?     @map("target_reps_max")
+  targetDurationSec Int?     @map("target_duration_sec")
+  targetRpe         Float?   @map("target_rpe")
+  restSec           Int      @default(90) @map("rest_sec")
+  /// e.g. { type: "double_progression", incrementKg: 2.5, maxRpe: 8 }
+  progressionRule   Json?    @map("progression_rule")
+  substituteIds     String[] @map("substitute_ids") @db.Uuid
+  notes             String?
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user            UserProfile     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionTemplate SessionTemplate @relation(fields: [sessionTemplateId], references: [id], onDelete: Cascade)
+  exercise        Exercise        @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
+
+  @@index([userId, sessionTemplateId, order])
+  @@map("session_template_exercise")
+}
+
+model TrainingSession {
+  id                String          @id @db.Uuid
+  userId            String          @map("user_id") @db.Uuid
+  sessionTemplateId String?         @map("session_template_id") @db.Uuid
+  planId            String?         @map("plan_id") @db.Uuid
+  weekNumber        Int?            @map("week_number")
+  kind              SessionKind
+  localDate         DateTime        @map("local_date") @db.Date
+  startedAt         DateTime        @map("started_at") @db.Timestamptz(6)
+  endedAt           DateTime?       @map("ended_at") @db.Timestamptz(6)
+  pausedMs          Int             @default(0) @map("paused_ms")
+  status            SessionStatus   @default(in_progress)
+  rpe               Int?
+  notes             String?
+  /// Snapshot of the prescription used (run blocks / mobility steps) at start.
+  prescription      Json?
+  runEnvironment    RunEnvironment? @map("run_environment")
+  runType           RunType?        @map("run_type")
+  distanceM         Float?          @map("distance_m")
+  durationSec       Int?            @map("duration_sec")
+  avgHr             Int?            @map("avg_hr")
+  maxHr             Int?            @map("max_hr")
+  surface           String?
+  discomfortNote    String?         @map("discomfort_note")
+  version           Int             @default(1)
+  deletedAt         DateTime?       @map("deleted_at") @db.Timestamptz(6)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user              UserProfile       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionTemplate   SessionTemplate?  @relation(fields: [sessionTemplateId], references: [id], onDelete: SetNull)
+  plan              TrainingPlan?     @relation(fields: [planId], references: [id], onDelete: SetNull)
+  exercises         SessionExercise[]
+  intervals         RunInterval[]
+  personalRecords   PersonalRecord[]
+  plannedActivities PlannedActivity[]
+
+  @@index([userId, localDate])
+  @@index([userId, kind, startedAt])
+  @@map("training_session")
+}
+
+model SessionExercise {
+  id                        String    @id @db.Uuid
+  userId                    String    @map("user_id") @db.Uuid
+  sessionId                 String    @map("session_id") @db.Uuid
+  exerciseId                String    @map("exercise_id") @db.Uuid
+  order                     Int
+  substitutedFromExerciseId String?   @map("substituted_from_exercise_id") @db.Uuid
+  /// Snapshot of the template target (sets/reps/rest/rpe) at session start.
+  target                    Json?
+  notes                     String?
+  version                   Int       @default(1)
+  deletedAt                 DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt                 DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                 DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user            UserProfile     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session         TrainingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  exercise        Exercise        @relation("SessionExerciseExercise", fields: [exerciseId], references: [id], onDelete: Restrict)
+  substitutedFrom Exercise?       @relation("SessionExerciseSubstitutedFrom", fields: [substitutedFromExerciseId], references: [id], onDelete: SetNull)
+  sets            ExerciseSet[]
+
+  @@index([userId, sessionId, order])
+  @@index([userId, exerciseId])
+  @@map("session_exercise")
+}
+
+model ExerciseSet {
+  id                String    @id @db.Uuid
+  userId            String    @map("user_id") @db.Uuid
+  sessionExerciseId String    @map("session_exercise_id") @db.Uuid
+  setIndex          Int       @map("set_index")
+  kind              SetKind   @default(working)
+  reps              Int?
+  weightKg          Float?    @map("weight_kg")
+  durationSec       Int?      @map("duration_sec")
+  distanceM         Float?    @map("distance_m")
+  rpe               Float?
+  completedAt       DateTime  @map("completed_at") @db.Timestamptz(6)
+  notes             String?
+  version           Int       @default(1)
+  deletedAt         DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user            UserProfile      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  sessionExercise SessionExercise  @relation(fields: [sessionExerciseId], references: [id], onDelete: Cascade)
+  personalRecords PersonalRecord[]
+
+  @@index([userId, sessionExerciseId, setIndex])
+  @@map("exercise_set")
+}
+
+model RunInterval {
+  id         String       @id @db.Uuid
+  userId     String       @map("user_id") @db.Uuid
+  sessionId  String       @map("session_id") @db.Uuid
+  order      Int
+  type       IntervalType
+  plannedSec Int          @map("planned_sec")
+  actualSec  Int?         @map("actual_sec")
+  distanceM  Float?       @map("distance_m")
+  avgHr      Int?         @map("avg_hr")
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime     @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user    UserProfile     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session TrainingSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([userId, sessionId, order])
+  @@map("run_interval")
+}
+
+model PersonalRecord {
+  id         String             @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId     String             @map("user_id") @db.Uuid
+  exerciseId String             @map("exercise_id") @db.Uuid
+  type       PersonalRecordType
+  /// e.g. "reps@20kg" for max_reps; "" when not applicable.
+  qualifier  String             @default("")
+  value      Float
+  unit       String
+  achievedAt DateTime           @map("achieved_at") @db.Timestamptz(6)
+  setId      String?            @map("set_id") @db.Uuid
+  sessionId  String?            @map("session_id") @db.Uuid
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user     UserProfile      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  exercise Exercise         @relation(fields: [exerciseId], references: [id], onDelete: Cascade)
+  set      ExerciseSet?     @relation(fields: [setId], references: [id], onDelete: SetNull)
+  session  TrainingSession? @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, exerciseId, type, qualifier])
+  @@map("personal_record")
+}
+
+// ===========================================================================
+// Phase 4: Nutrition & hydration
+// ===========================================================================
+
+enum MealType {
+  breakfast
+  lunch
+  snack
+  dinner
+  other
+
+  @@map("meal_type")
+}
+
+enum FoodBasis {
+  per_100g
+  per_100ml
+  per_piece
+
+  @@map("food_basis")
+}
+
+enum FoodDataQuality {
+  verified
+  label
+  estimate
+
+  @@map("food_data_quality")
+}
+
+enum EntryUnit {
+  g
+  ml
+  piece
+  serving
+
+  @@map("entry_unit")
+}
+
+model FoodItem {
+  id            String          @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId        String?         @map("user_id") @db.Uuid
+  slug          String?         @unique
+  name          String
+  aliases       String[]
+  brand         String?
+  basis         FoodBasis
+  /// Nutrition per basis unit (per 100 g, per 100 ml or per piece).
+  kcal          Float
+  proteinG      Float           @map("protein_g")
+  carbsG        Float           @map("carbs_g")
+  fatG          Float           @map("fat_g")
+  fibreG        Float?          @map("fibre_g")
+  /// Grams per piece when basis = per_piece (enables gram entry), or ml density hint.
+  gramsPerPiece Float?          @map("grams_per_piece")
+  dataQuality   FoodDataQuality @default(estimate) @map("data_quality")
+  /// e.g. "IFCT-2017", "USDA-FDC", "label", "user"
+  source        String
+  notes         String?
+  version       Int             @default(1)
+  deletedAt     DateTime?       @map("deleted_at") @db.Timestamptz(6)
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user              UserProfile?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  servings          FoodServing[]
+  favourites        FoodFavourite[]
+  recipeIngredients RecipeIngredient[]
+  savedMealItems    SavedMealItem[]
+  mealEntries       MealEntry[]
+
+  @@index([userId, name])
+  @@map("food_item")
+}
+
+model FoodServing {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  foodId    String   @map("food_id") @db.Uuid
+  userId    String?  @map("user_id") @db.Uuid
+  /// "1 katori", "1 roti", "1 cup", "1 scoop"
+  label     String
+  /// Grams (or ml for per_100ml foods) in one serving.
+  grams     Float
+  isDefault Boolean  @default(false) @map("is_default")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  food        FoodItem           @relation(fields: [foodId], references: [id], onDelete: Cascade)
+  user        UserProfile?       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ingredients RecipeIngredient[]
+  mealItems   SavedMealItem[]
+  mealEntries MealEntry[]
+
+  @@index([foodId])
+  @@map("food_serving")
+}
+
+model FoodFavourite {
+  userId    String   @map("user_id") @db.Uuid
+  foodId    String   @map("food_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+  food FoodItem    @relation(fields: [foodId], references: [id], onDelete: Cascade)
+
+  @@id([userId, foodId])
+  @@map("food_favourite")
+}
+
+model SavedRecipe {
+  id            String    @id @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  name          String
+  yieldServings Float     @map("yield_servings")
+  notes         String?
+  version       Int       @default(1)
+  deletedAt     DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user        UserProfile        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ingredients RecipeIngredient[]
+  mealItems   SavedMealItem[]
+  mealEntries MealEntry[]
+
+  @@index([userId, name])
+  @@map("saved_recipe")
+}
+
+model RecipeIngredient {
+  id        String    @id @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  recipeId  String    @map("recipe_id") @db.Uuid
+  foodId    String    @map("food_id") @db.Uuid
+  servingId String?   @map("serving_id") @db.Uuid
+  quantity  Float
+  unit      EntryUnit
+  /// Normalised grams (or ml) for nutrition maths.
+  grams     Float
+  order     Int       @default(0)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user    UserProfile  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  recipe  SavedRecipe  @relation(fields: [recipeId], references: [id], onDelete: Cascade)
+  food    FoodItem     @relation(fields: [foodId], references: [id], onDelete: Restrict)
+  serving FoodServing? @relation(fields: [servingId], references: [id], onDelete: SetNull)
+
+  @@index([userId, recipeId])
+  @@map("recipe_ingredient")
+}
+
+model SavedMeal {
+  id        String    @id @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  name      String
+  mealType  MealType? @map("meal_type")
+  notes     String?
+  version   Int       @default(1)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user  UserProfile     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items SavedMealItem[]
+
+  @@index([userId, name])
+  @@map("saved_meal")
+}
+
+model SavedMealItem {
+  id          String    @id @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  savedMealId String    @map("saved_meal_id") @db.Uuid
+  foodId      String?   @map("food_id") @db.Uuid
+  recipeId    String?   @map("recipe_id") @db.Uuid
+  servingId   String?   @map("serving_id") @db.Uuid
+  quantity    Float
+  unit        EntryUnit
+  grams       Float?
+  order       Int       @default(0)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user      UserProfile  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  savedMeal SavedMeal    @relation(fields: [savedMealId], references: [id], onDelete: Cascade)
+  food      FoodItem?    @relation(fields: [foodId], references: [id], onDelete: Restrict)
+  recipe    SavedRecipe? @relation(fields: [recipeId], references: [id], onDelete: Restrict)
+  serving   FoodServing? @relation(fields: [servingId], references: [id], onDelete: SetNull)
+
+  @@index([userId, savedMealId])
+  @@map("saved_meal_item")
+}
+
+model Meal {
+  id        String    @id @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  localDate DateTime  @map("local_date") @db.Date
+  type      MealType
+  label     String?
+  loggedAt  DateTime  @map("logged_at") @db.Timestamptz(6)
+  notes     String?
+  version   Int       @default(1)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user              UserProfile       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  entries           MealEntry[]
+  plannedActivities PlannedActivity[]
+
+  @@index([userId, localDate])
+  @@map("meal")
+}
+
+model MealEntry {
+  id         String    @id @db.Uuid
+  userId     String    @map("user_id") @db.Uuid
+  mealId     String    @map("meal_id") @db.Uuid
+  foodId     String?   @map("food_id") @db.Uuid
+  recipeId   String?   @map("recipe_id") @db.Uuid
+  servingId  String?   @map("serving_id") @db.Uuid
+  customName String?   @map("custom_name")
+  quantity   Float
+  unit       EntryUnit
+  grams      Float?
+  /// Macro snapshot at log time (immutable history when foods are edited later).
+  kcal       Float
+  proteinG   Float     @map("protein_g")
+  carbsG     Float     @map("carbs_g")
+  fatG       Float     @map("fat_g")
+  fibreG     Float?    @map("fibre_g")
+  isEstimate Boolean   @default(false) @map("is_estimate")
+  loggedAt   DateTime  @map("logged_at") @db.Timestamptz(6)
+  version    Int       @default(1)
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user    UserProfile  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  meal    Meal         @relation(fields: [mealId], references: [id], onDelete: Cascade)
+  food    FoodItem?    @relation(fields: [foodId], references: [id], onDelete: SetNull)
+  recipe  SavedRecipe? @relation(fields: [recipeId], references: [id], onDelete: SetNull)
+  serving FoodServing? @relation(fields: [servingId], references: [id], onDelete: SetNull)
+
+  @@index([userId, mealId])
+  @@index([userId, foodId, loggedAt])
+  @@map("meal_entry")
+}
+
+model WaterLog {
+  id        String    @id @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  amountMl  Int       @map("amount_ml")
+  loggedAt  DateTime  @map("logged_at") @db.Timestamptz(6)
+  localDate DateTime  @map("local_date") @db.Date
+  source    String    @default("manual")
+  version   Int       @default(1)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, localDate])
+  @@map("water_log")
 }
