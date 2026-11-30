@@ -4,6 +4,11 @@ import { createTestUsers, hasDb } from "./helpers";
 import { SEED_DATE, seedUser } from "./export-api-seed";
 
 vi.mock("server-only", () => ({}));
+// connection() only works inside a Next request; the handler is called directly here.
+vi.mock("next/server", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("next/server")>()),
+  connection: async () => {},
+}));
 if (!hasDb) console.warn("[integration] Skipping API tests: DATABASE_URL is not set.");
 
 type Handler = (r: Request) => Promise<Response>;
