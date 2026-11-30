@@ -1,5 +1,12 @@
 # Operations
 
+## Day-to-day
+
+- **Adding family or friends:** send them the URL (https://pulse-vp.netlify.app). They sign up themselves at `/login` with email + password and go through onboarding. Nothing for you to do, provided sign-ups are ON (see below).
+- **Creating an account for someone, or resetting a password:** use the admin scripts (`pnpm user:create`, `pnpm user:password`, `pnpm user:list`), described next. There is no email-based reset.
+- **Checking who has an account:** `pnpm user:list` (email, created, last sign-in, onboarded; no secrets).
+- **Removing a user:** the user can delete their own account in Me > Danger zone, which removes their photos, auth user and all rows.
+
 ## User accounts
 
 PULSE has open self sign-up with email + password and no email verification (no magic links). In the Supabase dashboard, Authentication > Sign In / Providers, "Allow new users to sign up" must be ON and "Confirm email" OFF, so sign-up returns a session immediately. Trade-off: anyone with the URL can register; data isolation keeps accounts separate, and an optional invite code is a possible later addition. There is no email-based password reset, so the owner creates accounts or resets passwords with these commands (they need `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SECRET_KEY` and `DATABASE_URL` in `.env.local`):
@@ -11,6 +18,11 @@ pnpm user:list                           # email, created, last sign-in, onboard
 ```
 
 `user:create` and `user:password` read the password from a hidden interactive prompt (typed twice, minimum 10 characters). It is never taken from arguments or environment variables, and the commands refuse to run without a TTY.
+
+## Supabase Auth settings (owner, dashboard)
+- Set Authentication > Sign In / Providers > Email > **Minimum password length = 10**. The app enforces 10 characters server-side, but Supabase accepts shorter passwords on its own endpoints unless this is set.
+- Authentication > URL Configuration: set the Site URL to https://pulse-vp.netlify.app and add any other origin you use (for example `http://localhost:3000`) to the redirect URLs.
+- Account deletion (Me > Danger zone) removes the user's Storage photos, then the auth user; rows cascade from `user_profile`. It needs `SUPABASE_SECRET_KEY` on the server.
 
 ## Notifications and reminders
 
@@ -26,3 +38,72 @@ Behaviour: reminders are computed in each user's timezone; quiet hours may cross
 iOS: web push works only for PULSE installed to the Home Screen (iOS 16.4+), and permission is requested only when the user taps "Turn on notifications".
 
 Manual tick (for debugging; prints counts only): `curl -s -X POST -H "x-cron-secret: $CRON_SECRET" "$SITE_URL/api/internal/reminders"`.
+
+## Deploys and rollbacks
+
+Netlify builds and deploys every push to `main` (`pnpm build`, Node 22). The build does not touch the database.
+
+- **Roll back the app:** Netlify > Deploys, open a previous good build, then "Publish deploy". This takes effect immediately and does not revert the database. Publishing an older deploy locks auto-publishing until you unlock it ("Start auto publishing"), so unlock it once the fix is on `main`.
+- **Roll back the database:** migrations are forward-only. To undo a schema change, write a new migration that reverses it (see the recipe in [06 — Engineering playbook](06-engineering-playbook.md)), commit it, and apply it. Restoring a backup is a last resort ([backup-and-recovery.md](backup-and-recovery.md)).
+- **Order matters:** apply an additive migration first, then deploy code that uses it. For a removal, deploy code that no longer uses the column first, then migrate.
+- Environment variable changes need a new deploy to take effect, and `NEXT_PUBLIC_*` values are inlined at build time.
+
+## Applying migrations
+
+```bash
+./node_modules/.bin/prisma migrate deploy      # or: pnpm db:deploy
+```
+
+- It reads `DIRECT_URL` (falls back to `DATABASE_URL`) from `.env.local` through `prisma.config.ts`. Check that the file points at the database you intend before running it.
+- **Never** run `prisma migrate dev` or `prisma db push` against production. `migrate dev` can reset data and `db push` bypasses migration history and the hand-written RLS, constraint and storage SQL.
+- Authoring a migration (diff against the previous committed schema, strip statements Prisma should not manage, append CHECK/RLS/policies) is described in [06 — Engineering playbook](06-engineering-playbook.md), "Database migrations".
+- Take a backup before a migration that drops or rewrites data ([backup-and-recovery.md](backup-and-recovery.md)).
+- After applying, run `./node_modules/.bin/prisma migrate status` to confirm nothing is pending.
+
+## Monitoring
+
+PULSE has no paid monitoring stack; check these places.
+
+| What | Where | Look for |
+|---|---|---|
+| Reminders | Netlify > Functions > `send-reminders` logs | A line `send-reminders: 200` every 5 minutes. `401` means `CRON_SECRET` differs between the function and the app; a "URL or CRON_SECRET is not set" error means a missing variable |
+| App errors | Netlify > Logs (function logs for the server) | Lines tagged `[action]`, `[api]`, `[sync]`, `[export]`, `[reminders]` |
+| Database | Supabase > Logs (Postgres, API, Auth) and Reports | Connection spikes, slow queries, auth failures |
+| Storage | Supabase > Storage | Bucket `progress-photos` exists and is private |
+| Client sync queues | Me > Sync (`/me/sync`) in each user's app | Pending count that does not drain, failed operations, conflicts to review |
+| Backups | Supabase > Database > Backups | Latest backup date; see [backup-and-recovery.md](backup-and-recovery.md) |
+
+Logs should not contain health data or secrets. If you ever see either in a log, treat it as an incident and fix the log line.
+
+## Incident checklist
+
+**Suspected data leak** (a user sees another user's data, a token or key is exposed):
+1. Contain: rotate the exposed secret first (see Secret rotation). If a bug shows other users' data, publish the last good deploy right away.
+2. Confirm scope: Supabase logs, `ApiAccessLog` for token use, `AuditLog` for exports and token events.
+3. Revoke API tokens for affected users (Me > API access), and reset passwords if credentials may be exposed.
+4. Fix, add a regression test (see `tests/integration/isolation.test.ts`), deploy, and tell affected users.
+
+**Lost or corrupted data:**
+1. Stop further damage (publish a previous deploy if a release caused it).
+2. Check whether it is a sync problem first: Me > Sync for queued or conflicted operations, and the soft-deleted rows (`deletedAt`) that can be restored.
+3. Restore from Supabase backup or your last dump into a scratch project, copy back the missing rows ([backup-and-recovery.md](backup-and-recovery.md)).
+
+**Broken deploy:**
+1. Netlify > Deploys: read the build log. If production is broken, publish the last good deploy.
+2. If the cause is a migration, do not roll the code back past it blindly; write a corrective forward migration.
+3. Reproduce locally, fix, and push to `main`.
+
+## Secret rotation
+
+Rotate on suspicion of exposure, when someone with access leaves, and at least yearly. Set new values in Netlify, redeploy, and update `.env.local`.
+
+| Secret | Impact and steps |
+|---|---|
+| VAPID keys (`NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`) | Generate a new pair with `pnpm exec web-push generate-vapid-keys`, set both in Netlify, redeploy (the public key is inlined at build time). **Every existing push subscription stops working and users must turn notifications on again** (Me > Notifications). `VAPID_SUBJECT` can change without this effect |
+| `CRON_SECRET` | Change it in Netlify and redeploy. The app and the scheduled function read the same variable, so reminders resume after the deploy |
+| `SUPABASE_SECRET_KEY` | Create a new secret key in Supabase (Project Settings > API Keys), update Netlify and `.env.local`, redeploy, then delete the old key. Photos and account deletion need it |
+| Database password | Reset it in Supabase (Database settings), then update `DATABASE_URL` and `DIRECT_URL` (Netlify and `.env.local`) and redeploy. Expect brief errors until the deploy is live |
+| User API tokens | Users rotate or revoke them in Me > API access |
+| E2E test account password | Change it with `pnpm user:password` and update `.env.local` |
+
+Never paste secret values into chats, issues or commits.
