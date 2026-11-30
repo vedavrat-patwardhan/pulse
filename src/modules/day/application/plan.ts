@@ -12,6 +12,8 @@ import {
   listTemplatesWithItems,
   type TemplateWithItems,
 } from "@/modules/routine/infrastructure/routine-repository";
+import { isOnVacation } from "@/modules/vacation/domain/vacation";
+import { listInRange as listVacationsInRange } from "@/modules/vacation/infrastructure/vacation-repository";
 import { detectDrift } from "../domain/shift";
 import { summarizeDay } from "../domain/summary";
 import { findPlanByDate, listActivities } from "../infrastructure/day-repository";
@@ -23,7 +25,11 @@ import {
 type Tx = Prisma.TransactionClient;
 
 export type PlanTemplateRef = { id: string; name: string } | null;
-export type PlanResult = { plan: DailyPlan; created: boolean; template: PlanTemplateRef };
+/**
+ * `onVacation`: the date is inside one of the user's vacations. Such a day's plan is created empty (no template
+ * auto-fill, no later backfill) so a vacation day never gets a routine the user is not following.
+ */
+export type PlanResult = { plan: DailyPlan; created: boolean; template: PlanTemplateRef; onVacation: boolean };
 
 const activityKey = (a: { title: string; category: string; plannedStartMinute: number }) =>
   `${a.title.trim().toLowerCase()}|${a.category}|${a.plannedStartMinute}`;
@@ -80,19 +86,19 @@ async function backfillEmptyPlan(
     await tx.plannedActivity.createMany({ data: activityRows(existing.id, userId, template) });
   }
   const plan = await tx.dailyPlan.findFirstOrThrow({ where: { id: existing.id, userId } });
-  return { plan, created: false, template: { id: template.id, name: template.name } };
+  return { plan, created: false, template: { id: template.id, name: template.name }, onVacation: false };
 }
 
 export async function ensurePlan(tx: Tx, userId: string, localDate: string): Promise<PlanResult> {
   const existing = await findPlanByDate(tx, userId, localDate);
+  const onVacation = (await listVacationsInRange(tx, userId, localDate, localDate)).length > 0;
   if (existing) {
-    const filled = await backfillEmptyPlan(tx, userId, localDate, existing);
+    const filled = onVacation ? null : await backfillEmptyPlan(tx, userId, localDate, existing);
     if (filled) return filled;
-    return { plan: existing, created: false, template: await templateRef(tx, userId, existing) };
+    return { plan: existing, created: false, template: await templateRef(tx, userId, existing), onVacation };
   }
 
-  const templates = await listTemplatesWithItems(tx, userId);
-  const template = resolveTemplate(templates, localDate);
+  const template = onVacation ? null : resolveTemplate(await listTemplatesWithItems(tx, userId), localDate);
 
   const planId = uuidv7();
   const inserted = await tx.dailyPlan.createMany({
@@ -103,14 +109,14 @@ export async function ensurePlan(tx: Tx, userId: string, localDate: string): Pro
   if (inserted.count === 0) {
     const winner = await findPlanByDate(tx, userId, localDate);
     if (!winner) throw new NotFoundError("DailyPlan");
-    return { plan: winner, created: false, template: await templateRef(tx, userId, winner) };
+    return { plan: winner, created: false, template: await templateRef(tx, userId, winner), onVacation };
   }
 
   if (template) {
     await tx.plannedActivity.createMany({ data: activityRows(planId, userId, template) });
   }
   const plan = await tx.dailyPlan.findFirstOrThrow({ where: { id: planId, userId } });
-  return { plan, created: true, template: template ? { id: template.id, name: template.name } : null };
+  return { plan, created: true, template: template ? { id: template.id, name: template.name } : null, onVacation };
 }
 
 async function templateRef(tx: Tx, userId: string, plan: DailyPlan): Promise<PlanTemplateRef> {
@@ -130,7 +136,8 @@ export async function getOrCreateDailyPlan(ctx: Ctx, localDate: string): Promise
 
 export async function getDay(ctx: Ctx, localDate: string) {
   const date = localDateSchema.parse(localDate);
-  const { plan, template } = await getOrCreateDailyPlan(ctx, date);
+  const { plan, template, onVacation } = await getOrCreateDailyPlan(ctx, date);
+  const vacation = onVacation ? ((await listVacationsInRange(db, ctx.userId, date, date))[0] ?? null) : null;
   const activities = await listActivities(db, ctx.userId, plan.id);
 
   const now = new Date();
@@ -140,9 +147,12 @@ export async function getDay(ctx: Ctx, localDate: string) {
     plan,
     template,
     activities,
-    summary: summarizeDay(activities, nowMinute),
-    /** Minutes behind plan; always 0 for days other than today. */
-    drift: isToday ? detectDrift({ activities, nowMinute }) : 0,
+    /** True when the date is inside a vacation: no catch-up/drift prompts, and no completion %. */
+    onVacation,
+    vacation: vacation ? { id: vacation.id, version: vacation.version, startDate: vacation.startDate, endDate: vacation.endDate, note: vacation.note } : null,
+    summary: summarizeDay(activities, nowMinute, { onVacation }),
+    /** Minutes behind plan; always 0 for days other than today and on vacation. */
+    drift: isToday && !onVacation ? detectDrift({ activities, nowMinute }) : 0,
     nowMinute,
     isToday,
   };
@@ -238,6 +248,8 @@ export type WeekDay = {
   plan: DailyPlan | null;
   resolvedTemplateName: string | null;
   activities: WeekActivity[];
+  /** The date is inside a vacation (no template preview is shown for it). */
+  onVacation: boolean;
 };
 
 /** Seven days from `weekStartLocalDate`. Never creates plans: unplanned days show template preview items. */
@@ -245,7 +257,7 @@ export async function getWeek(ctx: Ctx, weekStartLocalDate: string): Promise<Wee
   const start = localDateSchema.parse(weekStartLocalDate);
   const dates = Array.from({ length: 7 }, (_, i) => addDays(start, i));
 
-  const [plans, templates] = await Promise.all([
+  const [plans, templates, vacations] = await Promise.all([
     db.dailyPlan.findMany({
       where: { userId: ctx.userId, localDate: { gte: toDbDate(dates[0]), lte: toDbDate(dates[6]) } },
       include: {
@@ -256,7 +268,9 @@ export async function getWeek(ctx: Ctx, weekStartLocalDate: string): Promise<Wee
       },
     }),
     listTemplatesWithItems(db, ctx.userId),
+    listVacationsInRange(db, ctx.userId, dates[0], dates[6]),
   ]);
+  const onVacationOn = (d: string) => isOnVacation(vacations, d);
 
   const sourceIds = [...new Set(plans.map((p) => p.sourceTemplateId).filter((id): id is string => id !== null))];
   const sources =
@@ -276,6 +290,7 @@ export async function getWeek(ctx: Ctx, weekStartLocalDate: string): Promise<Wee
       return {
         localDate,
         plan,
+        onVacation: onVacationOn(localDate),
         resolvedTemplateName: plan.sourceTemplateId ? (sourceNames.get(plan.sourceTemplateId) ?? null) : null,
         activities: activities.map((a) => ({
           id: a.id,
@@ -293,10 +308,12 @@ export async function getWeek(ctx: Ctx, weekStartLocalDate: string): Promise<Wee
         })),
       };
     }
-    const template = resolveTemplate(templates, localDate);
+    const onVacation = onVacationOn(localDate);
+    const template = onVacation ? null : resolveTemplate(templates, localDate);
     return {
       localDate,
       plan: null,
+      onVacation,
       resolvedTemplateName: template?.name ?? null,
       activities: (template?.items ?? []).map((item, index) => ({
         id: `preview:${localDate}:${item.id}`,

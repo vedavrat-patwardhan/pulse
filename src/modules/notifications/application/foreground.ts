@@ -6,6 +6,7 @@ import { WINDOW_MS } from "../domain/due";
 import { quietHoursFromSettings } from "../domain/quiet-settings";
 import type { ReminderNotification } from "../domain/types";
 import { findRules, toRuleForDue } from "../infrastructure/rules-repository";
+import { vacationDatesInRange } from "@/modules/vacation/application/vacations";
 import { evaluateUser } from "./evaluate";
 
 /**
@@ -14,16 +15,18 @@ import { evaluateUser } from "./evaluate";
  * push sent by the cron tick for the same slot is not repeated here either.
  */
 export async function checkDueReminders(ctx: Ctx, now: Date = new Date()): Promise<ReminderNotification | null> {
-  const [rows, settings, activities] = await Promise.all([
+  const today = todayIn(ctx.tz, now);
+  const [rows, settings, activities, vacation] = await Promise.all([
     findRules(db, ctx.userId),
     db.userSettings.findUnique({
       where: { userId: ctx.userId },
       select: { quietHoursStartMinute: true, quietHoursEndMinute: true, reminderPrefs: true },
     }),
     db.plannedActivity.findMany({
-      where: { userId: ctx.userId, deletedAt: null, status: "upcoming", dailyPlan: { localDate: toDbDate(todayIn(ctx.tz, now)) } },
+      where: { userId: ctx.userId, deletedAt: null, status: "upcoming", dailyPlan: { localDate: toDbDate(today) } },
       select: { category: true, plannedStartMinute: true, title: true },
     }),
+    vacationDatesInRange(ctx.userId, today, today),
   ]);
   const notification = evaluateUser({
     rules: rows.map(toRuleForDue).filter((r) => r !== null),
@@ -31,6 +34,7 @@ export async function checkDueReminders(ctx: Ctx, now: Date = new Date()): Promi
     tz: ctx.tz,
     quietHours: settings ? quietHoursFromSettings(settings) : null,
     todaysActivities: activities,
+    onVacation: vacation.has(today),
   });
   if (!notification) return null;
 

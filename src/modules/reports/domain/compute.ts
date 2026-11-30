@@ -2,7 +2,7 @@ import { adherence } from "@/modules/analytics/domain/adherence";
 import { atLeast, hitRate, kcalBand, type Band } from "@/modules/analytics/domain/bands";
 import { daysBetween } from "@/modules/analytics/domain/dates";
 import { runTotals, type RunRecord } from "@/modules/analytics/domain/running";
-import { mean, rollingSeries, round, slice, type DayValue } from "@/modules/analytics/domain/series";
+import { maskDates, mean, rollingSeries, round, slice, type DayValue } from "@/modules/analytics/domain/series";
 import { sleepSummary, type SleepNightStat } from "@/modules/analytics/domain/sleep";
 import { bestE1rmByExercise, type SetRecord } from "@/modules/analytics/domain/strength";
 import type { TargetSnapshot } from "@/modules/analytics/domain/targets";
@@ -39,6 +39,8 @@ export type PeriodInputs = {
   recoveryScores: ReadonlyArray<number>;
   pain: ReadonlyArray<{ date: string; area: string; intensity: number }>;
   targetsOn: (date: string) => TargetSnapshot;
+  /** Vacation dates (any range): inactive days, left out of adherence, workouts, hit rates and trend gating. */
+  vacationDates?: ReadonlySet<string>;
 };
 
 const toCount = (h: { hit: number; of: number }): CountStat => (h.of > 0 ? { met: h.hit, of: h.of } : null);
@@ -63,11 +65,14 @@ export function computePeriodStats(i: PeriodInputs): PeriodStats {
     return t.sleepTargetMinMin !== null || t.sleepTargetMaxMin !== null ? { min: t.sleepTargetMinMin, max: t.sleepTargetMaxMin } : null;
   };
 
+  const vac = i.vacationDates;
+  const vacationDays = i.days.filter((d) => vac?.has(d.date)).length;
+
   const planDays = i.days.map((d) => ({ date: d.date, planned: d.plannedCount, completed: d.completedCount, skipped: d.skippedCount }));
-  const adh = adherence(planDays, i.today);
+  const adh = adherence(planDays, i.today, vac);
 
   // Workouts on finished days only (today is not over yet). Optional ones count once started or decided.
-  const workoutDays = i.workouts.filter((w) => w.date < i.today && w.date >= i.from && w.date <= i.to && !(w.isOptional && w.status === "upcoming"));
+  const workoutDays = i.workouts.filter((w) => w.date < i.today && !vac?.has(w.date) && w.date >= i.from && w.date <= i.to && !(w.isOptional && w.status === "upcoming"));
   const runs = runTotals(i.runs);
 
   const sleepStats = sleepSummary(i.nights);
@@ -87,6 +92,7 @@ export function computePeriodStats(i: PeriodInputs): PeriodStats {
     from: i.from,
     to: i.to,
     days: daysBetween(i.from, i.to),
+    vacationDays,
     adherence: { completed: adh.completed, planned: adh.planned, pct: adh.pct, daysCounted: adh.daysCounted },
     workouts: { planned: workoutDays.length, completed: workoutDays.filter((w) => w.status === "completed").length },
     gymSessions: i.sessions.filter((s) => s.kind === "gym").length,
@@ -97,16 +103,16 @@ export function computePeriodStats(i: PeriodInputs): PeriodStats {
     protein: {
       avgG: mean(protein.map((d) => d.value)).avg,
       days: count(protein),
-      inBand: toCount(hitRate(protein, proteinBand)),
+      inBand: toCount(hitRate(protein, proteinBand, vac)),
       band: proteinBand(i.to),
     },
-    kcal: { avg: mean(kcal.map((d) => d.value)).avg, days: count(kcal), inBand: toCount(hitRate(kcal, (d) => kcalBand(i.targetsOn(d).kcalTarget))) },
-    water: { avgMl: mean(water.map((d) => d.value)).avg, days: count(water), atTarget: toCount(hitRate(water, (d) => atLeast(i.targetsOn(d).waterTargetMl))) },
-    steps: { avg: mean(steps.map((d) => d.value)).avg, days: count(steps), atTarget: toCount(hitRate(steps, (d) => atLeast(i.targetsOn(d).stepsTarget))) },
+    kcal: { avg: mean(kcal.map((d) => d.value)).avg, days: count(kcal), inBand: toCount(hitRate(kcal, (d) => kcalBand(i.targetsOn(d).kcalTarget), vac)) },
+    water: { avgMl: mean(water.map((d) => d.value)).avg, days: count(water), atTarget: toCount(hitRate(water, (d) => atLeast(i.targetsOn(d).waterTargetMl), vac)) },
+    steps: { avg: mean(steps.map((d) => d.value)).avg, days: count(steps), atTarget: toCount(hitRate(steps, (d) => atLeast(i.targetsOn(d).stepsTarget), vac)) },
     sleep: {
       avgMin: sleepAvg.avg === null ? null : Math.round(sleepAvg.avg),
       nights: sleepAvg.n,
-      inBand: toCount(hitRate(sleep, sleepBand)),
+      inBand: toCount(hitRate(sleep, sleepBand, vac)),
       targetMinMin: i.targetsOn(i.to).sleepTargetMinMin,
       bedtimeSdMin: sleepStats.consistency.bedtimeSdMin,
       wakeSdMin: sleepStats.consistency.wakeSdMin,
@@ -117,7 +123,7 @@ export function computePeriodStats(i: PeriodInputs): PeriodStats {
       days: count(weightWindow),
       avgKg: weightWindow.length > 0 ? (rolling[lastIdx] ?? null) : null,
       avgPrevWeekKg: weekAgoIdx >= 0 ? (rolling[weekAgoIdx] ?? null) : null,
-      trend: trendLabel(weightWindow, "weight"),
+      trend: trendLabel(maskDates(weightWindow, vac), "weight"),
     },
   };
 }

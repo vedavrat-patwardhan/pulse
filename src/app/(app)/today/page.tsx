@@ -87,7 +87,7 @@ async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
   ]);
   const extras: TodayExtras = { nutrition, checkIn, sleep, steps, pain, training };
   // Only days that already have a plan carry a figure; the viewed day is overridden live on the client.
-  const weekPct = week.map((d) => (d.plan ? summarizeDay(d.activities, 0).completionPct : null));
+  const weekPct = week.map((d) => (d.plan ? summarizeDay(d.activities, 0, { onVacation: d.onVacation }).completionPct : null));
 
   return (
     <div className="motion-fade py-4 md:py-6">
@@ -109,6 +109,7 @@ async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
           weekStart={weekStart}
           weekPct={weekPct}
           extras={extras}
+          vacation={day.vacation}
         />
       </div>
     </div>

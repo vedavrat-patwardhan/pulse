@@ -54,6 +54,7 @@ export function TodayNumbers({
   countable,
   extras,
   waterMl,
+  onVacation = false,
   onSleep,
   onSteps,
   onCheckIn,
@@ -68,6 +69,8 @@ export function TodayNumbers({
   extras: TodayExtras;
   /** Live (optimistic) water total for the viewed day; null when nutrition could not be loaded. */
   waterMl: number | null;
+  /** The day is inside a vacation: the plan isn't counted (no "x of y done"). */
+  onVacation?: boolean;
   onSleep: () => void;
   onSteps: () => void;
   onCheckIn: () => void;
@@ -75,7 +78,7 @@ export function TodayNumbers({
   const router = useRouter();
   const { nutrition, sleep, steps, checkIn, pain } = extras;
   // Optional activities not yet started: shown, but not owed.
-  const optional = summary.total - summary.skipped - countable;
+  const optional = onVacation ? 0 : summary.total - summary.skipped - countable;
   const canLog = date <= today;
 
   const n = nutrition.ok ? nutrition.data : null;
@@ -117,8 +120,8 @@ export function TodayNumbers({
       <h2 className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">{date === today ? "Today" : "This day"}</h2>
       <ActivityRings goals={goals} days={days} value={date} onValueChange={(key) => router.push(key === today ? "/today" : `/today?date=${key}`)} />
       <p className="text-[13px] text-muted-foreground tabular-nums">
-        {countable > 0 ? `${summary.completed} of ${countable} done` : "Nothing counted yet"}
-        {summary.skipped > 0 ? ` · ${summary.skipped} skipped` : ""}
+        {onVacation ? "On vacation: the plan isn't counted" : countable > 0 ? `${summary.completed} of ${countable} done` : "Nothing counted yet"}
+        {!onVacation && summary.skipped > 0 ? ` · ${summary.skipped} skipped` : ""}
         {optional > 0 ? ` · ${optional} optional` : ""}
       </p>
 

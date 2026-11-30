@@ -93,3 +93,9 @@ export function fillDays(values: ReadonlyMap<string, number | null>, from: strin
     return { date, value: values.get(date) ?? null };
   });
 }
+
+/** The series with the values on `dates` blanked (null), so those days neither count as data nor as misses. */
+export function maskDates(series: ReadonlyArray<DayValue>, dates: ReadonlySet<string> | undefined): DayValue[] {
+  if (!dates || dates.size === 0) return [...series];
+  return series.map((d) => (dates.has(d.date) ? { date: d.date, value: null } : d));
+}

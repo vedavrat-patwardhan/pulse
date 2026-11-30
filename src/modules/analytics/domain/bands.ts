@@ -26,10 +26,12 @@ export type HitRate = {
 export function hitRate(
   days: ReadonlyArray<{ date: string; value: number | null }>,
   bandOn: (date: string) => Band | null,
+  /** Vacation days are inactive, not missed: they never count towards a rate. */
+  vacationDates?: ReadonlySet<string>,
 ): HitRate {
   const out: HitRate = { hit: 0, below: 0, above: 0, of: 0, noTarget: 0 };
   for (const d of days) {
-    if (d.value === null) continue;
+    if (d.value === null || vacationDates?.has(d.date)) continue;
     const pos = bandPosition(d.value, bandOn(d.date));
     if (pos === null) {
       out.noTarget += 1;

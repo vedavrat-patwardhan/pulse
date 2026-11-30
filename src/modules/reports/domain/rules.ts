@@ -80,14 +80,19 @@ export function buildStatements(
   const minDays = MIN_DAYS[kind];
   const periodWord = kind === "week" ? "last week" : "last month";
 
+  // Vacation days are inactive: say so first, so the rates below read correctly.
+  if (cur.vacationDays > 0) {
+    push(out.overview, "vacation", `You were on vacation for ${cur.vacationDays} ${cur.vacationDays === 1 ? "day" : "days"}; ${cur.vacationDays === 1 ? "it's" : "they're"} not counted.`);
+  }
+
   // Routine adherence
   if (cur.adherence.planned === 0) {
     push(out.notEnoughData, "adherence", "No planned activities to measure adherence against.");
-  } else if (cur.adherence.daysCounted < Math.min(minDays, cur.days)) {
+  } else if (cur.adherence.daysCounted < Math.min(minDays, cur.days - cur.vacationDays)) {
     push(out.notEnoughData, "adherence", `Routine adherence: only ${cur.adherence.daysCounted} completed ${cur.adherence.daysCounted === 1 ? "day" : "days"} with a plan so far.`);
   } else {
     const a = cur.adherence;
-    const p = prev && prev.adherence.pct !== null && prev.adherence.daysCounted >= Math.min(minDays, prev.days) ? prev.adherence.pct : null;
+    const p = prev && prev.adherence.pct !== null && prev.adherence.daysCounted >= Math.min(minDays, prev.days - prev.vacationDays) ? prev.adherence.pct : null;
     const text = `Completed ${a.completed} of ${a.planned} planned activities (${pct(a.pct as number)})${p !== null ? `, ${(a.pct as number) > p ? "up" : (a.pct as number) < p ? "down" : "level"} from ${pct(p)}` : ""}.`;
     const d = p === null ? 0 : (a.pct as number) - p;
     if (d >= ADHERENCE_CHANGE_PTS) push(out.improving, "adherence", text);

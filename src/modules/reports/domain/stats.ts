@@ -13,6 +13,8 @@ export type PeriodStats = {
   to: string;
   /** Days counted (elapsed days of the period). */
   days: number;
+  /** Vacation days inside the counted period: inactive, not missed, and left out of the rates below. */
+  vacationDays: number;
   adherence: { completed: number; planned: number; pct: number | null; daysCounted: number };
   /** Planned and completed workout activities (gym, run, yoga). */
   workouts: { planned: number; completed: number };

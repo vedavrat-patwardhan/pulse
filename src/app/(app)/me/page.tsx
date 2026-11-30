@@ -9,13 +9,15 @@ import { DeleteAccount } from "@/components/pulse/me/delete-account";
 import { MeSettings } from "@/components/pulse/me/me-settings";
 import { MeSkeleton } from "@/components/pulse/me/me-skeleton";
 import { SignOutButton } from "@/components/pulse/sign-out-button";
+import { vacationRowSummary } from "@/components/pulse/vacation/vacation-logic";
 import { getAppCtx } from "@/lib/get-ctx";
+import { listVacations } from "@/modules/vacation";
 
 export const metadata: Metadata = { title: "Me", robots: { index: false, follow: false } };
 
 async function MeContent() {
   const ctx = await getAppCtx();
-  const me = await getMeSummary(ctx);
+  const [me, vacations] = await Promise.all([getMeSummary(ctx), listVacations(ctx)]);
   const { targets } = me.settings;
 
   return (
@@ -44,6 +46,11 @@ async function MeContent() {
           lengthUnit={me.settings.lengthUnit}
         />
         <LinkRow href="/me/notifications" title="Notifications" detail="Reminders, quiet hours and pausing" />
+        <LinkRow
+          href="/me/vacation"
+          title="Vacation"
+          detail={vacationRowSummary({ current: vacations.current, next: vacations.upcoming[0] ?? null }, me.today)}
+        />
         <LinkRow href="/me/sync" title="Sync & offline" detail="Pending changes and conflicts" />
         <LinkRow href="/me/export" title="Data export" detail="Download your data as JSON or CSV" />
         <LinkRow href="/me/api" title="API access" detail="Personal tokens for reading your data" />

@@ -185,7 +185,10 @@ export function PlanWeek({ tz, today, weekStart, weekStartsOn, days, templates }
               const day = byDate.get(date);
               return (
                 <div key={date} className="flex min-w-0 justify-center px-0.5">
-                  {day && (
+                  {day?.onVacation && (
+                    <span className="max-w-full truncate rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-medium text-primary">On vacation</span>
+                  )}
+                  {day && !day.onVacation && (
                     <button
                       type="button"
                       onClick={() => setChanging(date)}
@@ -249,14 +252,16 @@ export function PlanWeek({ tz, today, weekStart, weekStartsOn, days, templates }
                     {d.localDate === today && <span className="ml-2 text-xs font-medium text-primary">Today</span>}
                   </p>
                   <p className="truncate text-xs text-muted-foreground">
-                    {d.templateName ?? "No routine"}
+                    {d.onVacation ? "On vacation" : (d.templateName ?? "No routine")}
                     {d.activities.length > 0 && ` · ${d.activities.length} ${d.activities.length === 1 ? "activity" : "activities"}`}
                     {!d.planned && d.activities.length > 0 && " · preview"}
                   </p>
                 </div>
-                <Button size="xs" variant="ghost" onClick={() => setChanging(d.localDate)} aria-label={`Change routine for ${formatDayLabel(d.localDate)}`}>
-                  Change
-                </Button>
+                {!d.onVacation && (
+                  <Button size="xs" variant="ghost" onClick={() => setChanging(d.localDate)} aria-label={`Change routine for ${formatDayLabel(d.localDate)}`}>
+                    Change
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

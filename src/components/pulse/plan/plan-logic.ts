@@ -101,6 +101,8 @@ export type PlanDayView = {
   templateId: string | null;
   templateName: string | null;
   activities: PlanActivityView[];
+  /** Inside a vacation: shown with a band label instead of a routine. */
+  onVacation?: boolean;
 };
 
 /** Structural view of a WeekDay, so this file needs no server imports. */
@@ -109,12 +111,14 @@ export function toPlanDayView(day: {
   plan: { sourceTemplateId: string | null } | null;
   resolvedTemplateName: string | null;
   activities: PlanActivityView[];
+  onVacation?: boolean;
 }): PlanDayView {
   return {
     localDate: day.localDate,
     planned: day.plan !== null,
     templateId: day.plan?.sourceTemplateId ?? null,
     templateName: day.resolvedTemplateName,
+    onVacation: day.onVacation === true,
     activities: day.activities.map((a) => ({
       id: a.id,
       title: a.title,

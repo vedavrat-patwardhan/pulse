@@ -28,6 +28,7 @@ import { OfflineBanner } from "./offline-banner";
 import { QuickLog } from "./quick-log";
 import { mealTypeForMinute, quickLogFlags, type TodayExtras } from "./today-model";
 import { TodayNumbers } from "./today-numbers";
+import { VacationCard, type TodayVacation } from "./vacation-card";
 import { Timeline } from "./timeline";
 
 type Props = {
@@ -40,14 +41,17 @@ type Props = {
   weekStart: string;
   weekPct: (number | null)[];
   extras: TodayExtras;
+  /** The viewed day is inside this vacation: calm card instead of the Now card and catch-up prompts. */
+  vacation: TodayVacation | null;
 };
 
 const NO_LOGS: never[] = [];
 
-export function TodayView({ date, today, tz, activities: initial, nowMinute: serverNow, weekStart, weekPct, extras }: Props) {
+export function TodayView({ date, today, tz, activities: initial, nowMinute: serverNow, weekStart, weekPct, extras, vacation }: Props) {
   const { activities, ops } = useActivityOps(initial);
   const now = useNow();
   const isToday = date === today;
+  const onVacation = vacation !== null;
   const nowMinute = now ? instantToLocalMinute(now, date, tz) : serverNow;
 
   const [selected, setSelected] = useState<{ id: string | null; open: boolean }>({ id: null, open: false });
@@ -63,12 +67,12 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
   const [catchUp, setCatchUp] = useState<{ open: boolean; items: ActivityView[] }>({ open: false, items: [] });
 
   const sorted = useMemo(() => sortActivities(activities), [activities]);
-  const summary = useMemo(() => summarizeDay(sorted, nowMinute), [sorted, nowMinute]);
-  const drift = isToday ? detectDrift({ activities: sorted, nowMinute }) : 0;
+  const summary = useMemo(() => summarizeDay(sorted, nowMinute, { onVacation }), [sorted, nowMinute, onVacation]);
+  const drift = isToday && !onVacation ? detectDrift({ activities: sorted, nowMinute }) : 0;
   const overdue = isToday ? summary.overdue : [];
   const prompt = pickDriftPrompt({ drift, overdueCount: overdue.length });
   // Optional activities are not counted as owed, so they do not count as "countable" for the ring either.
-  const countable = sorted.length - summary.skipped - sorted.filter((a) => a.isOptional && a.status === "upcoming").length;
+  const countable = onVacation ? 0 : sorted.length - summary.skipped - sorted.filter((a) => a.isOptional && a.status === "upcoming").length;
 
   const focus = summary.current ?? summary.next ?? (isToday ? (summary.overdue[0] ?? null) : null);
   const nextForQuick = summary.next ?? (isToday ? (summary.overdue[0] ?? null) : null);
@@ -117,7 +121,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
     </>
   );
 
-  if (activities.length === 0) {
+  if (activities.length === 0 && !onVacation) {
     return (
       <>
         <OfflineBanner />
@@ -146,21 +150,25 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
       <OfflineBanner />
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-x-10">
         <div className="space-y-8 lg:col-start-1">
-          <NowCard
-            current={summary.current}
-            next={summary.current ? null : focus}
-            nextIsLate={!summary.current && !summary.next && focus !== null}
-            following={following}
-            summary={summary}
-            isToday={isToday}
-            tz={tz}
-            ops={ops}
-            onOpen={open}
-            date={date}
-            activeWorkout={activeWorkout}
-            runGuardMessage={training.ok ? training.data.runGuardMessage : null}
-            onCheckIn={(a) => openCheckIn(a.id)}
-          />
+          {vacation ? (
+            <VacationCard vacation={vacation} today={today} />
+          ) : (
+            <NowCard
+              current={summary.current}
+              next={summary.current ? null : focus}
+              nextIsLate={!summary.current && !summary.next && focus !== null}
+              following={following}
+              summary={summary}
+              isToday={isToday}
+              tz={tz}
+              ops={ops}
+              onOpen={open}
+              date={date}
+              activeWorkout={activeWorkout}
+              runGuardMessage={training.ok ? training.data.runGuardMessage : null}
+              onCheckIn={(a) => openCheckIn(a.id)}
+            />
+          )}
           {prompt === "catch-up" && (
             <Alert
               tone="info"
@@ -213,23 +221,26 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
             countable={countable}
             extras={extras}
             waterMl={nutrition.ok ? water.totalMl : null}
+            onVacation={onVacation}
             onSleep={() => setSleepOpen(true)}
             onSteps={() => setStepsOpen(true)}
             onCheckIn={() => openCheckIn(pendingCheckIn?.id ?? null)}
           />
         </aside>
 
-        <section aria-label="Timeline" className="lg:col-start-1">
-          <div className="mb-2 flex items-center justify-between">
-            <h2 className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">Timeline</h2>
-            {isToday && summary.pending > 0 && (
-              <Button variant="ghost" className="-mr-3 min-h-11" onClick={openShift}>
-                Adjust
-              </Button>
-            )}
-          </div>
-          <Timeline activities={activities} date={date} tz={tz} ops={ops} onOpen={open} meals={meals} />
-        </section>
+        {(activities.length > 0 || !onVacation) && (
+          <section aria-label="Timeline" className="lg:col-start-1">
+            <div className="mb-2 flex items-center justify-between">
+              <h2 className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">Timeline</h2>
+              {isToday && summary.pending > 0 && (
+                <Button variant="ghost" className="-mr-3 min-h-11" onClick={openShift}>
+                  Adjust
+                </Button>
+              )}
+            </div>
+            <Timeline activities={activities} date={date} tz={tz} ops={ops} onOpen={open} meals={meals} />
+          </section>
+        )}
       </div>
 
       <ActivitySheet

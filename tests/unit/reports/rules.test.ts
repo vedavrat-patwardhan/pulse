@@ -6,6 +6,7 @@ const blank = (over: Partial<PeriodStats> = {}): PeriodStats => ({
   from: "2026-11-23",
   to: "2026-11-29",
   days: 7,
+  vacationDays: 0,
   adherence: { completed: 0, planned: 0, pct: null, daysCounted: 0 },
   workouts: { planned: 0, completed: 0 },
   gymSessions: 0,

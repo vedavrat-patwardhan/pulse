@@ -11,6 +11,7 @@ import {
 } from "@/modules/analytics/infrastructure/analytics-repository";
 import { compareMeasurements, SITE_LABEL, type MeasurementSiteKey } from "@/modules/metrics";
 import { recoveryScore } from "@/modules/recovery/domain/checkin";
+import { vacationDatesInRange } from "@/modules/vacation/application/vacations";
 import { buildStatements, type ReportStatements } from "../domain/rules";
 import { comparisonPeriod, monthTitle, weekTitle } from "../domain/periods";
 import { computePeriodStats, type PeriodInputs } from "../domain/compute";
@@ -52,7 +53,7 @@ async function buildReport(ctx: Ctx, kind: "week" | "month", key: string, from: 
 
   // One read per source over the whole span, sliced per period below.
   const spanFrom = [prev.from, addDays(through, -27)].reduce((a, b) => (a < b ? a : b));
-  const [summaries, targets, training, workouts, sleep, checkIns, pain] = await Promise.all([
+  const [summaries, targets, training, workouts, sleep, checkIns, pain, vacationDates] = await Promise.all([
     getSummaries(ctx, { from: spanFrom, to: through }),
     loadTargets(ctx.userId),
     getTrainingData(ctx, prev.from, through),
@@ -60,6 +61,7 @@ async function buildReport(ctx: Ctx, kind: "week" | "month", key: string, from: 
     sleepRows(ctx.userId, prev.from, through),
     checkInRows(ctx.userId, prev.from, through),
     painRows(ctx.userId, prev.from, through),
+    vacationDatesInRange(ctx.userId, spanFrom, through),
   ]);
 
   const weightSeries = summaries.map((d) => ({ date: d.date, value: d.weightKg }));
@@ -93,6 +95,7 @@ async function buildReport(ctx: Ctx, kind: "week" | "month", key: string, from: 
       recoveryScores: scores.filter((s) => within(s.date)).map((s) => s.score),
       pain: pain.filter((p) => within(fromDbDate(p.localDate))).map((p) => ({ date: fromDbDate(p.localDate), area: p.bodyArea, intensity: p.intensity })),
       targetsOn: targets.on,
+      vacationDates,
     };
   };
 

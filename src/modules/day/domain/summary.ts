@@ -27,9 +27,14 @@ export type DaySummary<T> = {
 const byStart = (a: SummaryActivity, b: SummaryActivity) =>
   a.plannedStartMinute - b.plannedStartMinute || a.plannedEndMinute - b.plannedEndMinute;
 
+/**
+ * `onVacation`: the day is inactive, not missed. Existing activities are left alone but excluded from the
+ * completion %, and nothing is "next" or "overdue" (no catch-up prompts). Started activities still show as current.
+ */
 export function summarizeDay<T extends SummaryActivity>(
   activities: readonly T[],
   nowMinute: number,
+  opts: { onVacation?: boolean } = {},
 ): DaySummary<T> {
   const sorted = [...activities].sort(byStart);
   const count = (s: ActivityStatus) => sorted.filter((a) => a.status === s).length;
@@ -41,7 +46,7 @@ export function summarizeDay<T extends SummaryActivity>(
   const optionalNotStarted = sorted.filter((a) => a.isOptional && a.status === "upcoming").length;
 
   const denominator = total - skipped - optionalNotStarted;
-  const completionPct = denominator > 0 ? Math.round((completed / denominator) * 100) : null;
+  const completionPct = !opts.onVacation && denominator > 0 ? Math.round((completed / denominator) * 100) : null;
 
   const upcoming = sorted.filter((a) => a.status === "upcoming" && !isBackground(a.category));
 
@@ -53,7 +58,7 @@ export function summarizeDay<T extends SummaryActivity>(
     completionPct,
     current:
       sorted.find((a) => a.status === "in_progress") ?? sorted.find((a) => a.status === "paused") ?? null,
-    next: upcoming.find((a) => a.plannedEndMinute > nowMinute) ?? null,
-    overdue: upcoming.filter((a) => !a.isOptional && a.plannedEndMinute <= nowMinute),
+    next: opts.onVacation ? null : (upcoming.find((a) => a.plannedEndMinute > nowMinute) ?? null),
+    overdue: opts.onVacation ? [] : upcoming.filter((a) => !a.isOptional && a.plannedEndMinute <= nowMinute),
   };
 }

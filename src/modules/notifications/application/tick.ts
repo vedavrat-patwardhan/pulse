@@ -4,6 +4,7 @@ import { DEFAULT_TZ, isValidTimeZone, todayIn } from "@/lib/time";
 import { quietHoursFromSettings } from "../domain/quiet-settings";
 import type { PlannedForDue } from "../domain/types";
 import { toRuleForDue } from "../infrastructure/rules-repository";
+import { vacationDatesForUsers } from "@/modules/vacation/application/vacations";
 import { pushToSubscriptions } from "./dispatch";
 import { evaluateUser } from "./evaluate";
 
@@ -61,6 +62,7 @@ export async function runReminderTick(nowUtc: Date, options: { userIds?: string[
           tz: data.tz,
           quietHours: data.quietHours,
           todaysActivities: data.activities,
+          onVacation: data.vacationDates.has(todayIn(data.tz, nowUtc)),
         });
         if (!notification || data.subs.length === 0) continue;
         const sent = await pushToSubscriptions(userId, data.subs, notification);
@@ -83,7 +85,7 @@ export async function runReminderTick(nowUtc: Date, options: { userIds?: string[
 
 async function loadBatch(ids: string[], nowUtc: Date) {
   const utcToday = todayIn("UTC", nowUtc);
-  const [settings, rules, subs, activities] = await Promise.all([
+  const [settings, rules, subs, activities, vacations] = await Promise.all([
     db.userSettings.findMany({
       where: { userId: { in: ids } },
       select: { userId: true, timezone: true, quietHoursStartMinute: true, quietHoursEndMinute: true, reminderPrefs: true },
@@ -100,16 +102,18 @@ async function loadBatch(ids: string[], nowUtc: Date) {
       },
       select: { userId: true, category: true, plannedStartMinute: true, title: true, dailyPlan: { select: { localDate: true } } },
     }),
+    // Vacation days are inactive: no reminders. Same +-1 day window as the activities above.
+    vacationDatesForUsers(ids, addDays(utcToday, -1), addDays(utcToday, 1)),
   ]);
 
-  const byUser = new Map<string, { tz: string; quietHours: ReturnType<typeof quietHoursFromSettings>; rules: NonNullable<ReturnType<typeof toRuleForDue>>[]; subs: typeof subs; activities: PlannedForDue[] }>();
+  const byUser = new Map<string, { tz: string; quietHours: ReturnType<typeof quietHoursFromSettings>; rules: NonNullable<ReturnType<typeof toRuleForDue>>[]; subs: typeof subs; activities: PlannedForDue[]; vacationDates: ReadonlySet<string> }>();
   for (const s of settings) {
     let tz = s.timezone || DEFAULT_TZ;
     if (!isValidTimeZone(tz)) {
       console.error("[reminders] invalid timezone, using default", s.userId);
       tz = DEFAULT_TZ;
     }
-    byUser.set(s.userId, { tz, quietHours: quietHoursFromSettings(s), rules: [], subs: [], activities: [] });
+    byUser.set(s.userId, { tz, quietHours: quietHoursFromSettings(s), rules: [], subs: [], activities: [], vacationDates: vacations.get(s.userId) ?? new Set<string>() });
   }
   for (const r of rules) {
     const rule = toRuleForDue(r);

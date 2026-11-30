@@ -1,5 +1,6 @@
 import type { Ctx } from "@/lib/context";
 import { InvalidInputError } from "@/lib/errors";
+import { vacationDatesInRange } from "@/modules/vacation/application/vacations";
 import { addDays, fromDbDate } from "@/lib/local-date";
 import { formatMinute, instantToLocalMinute, localDayBounds, todayIn } from "@/lib/time";
 import { recoveryScore } from "@/modules/recovery/domain/checkin";
@@ -12,7 +13,7 @@ import { daysBetween, isoWeekLabel, previousPeriod, weekStartsBetween } from "..
 import { prTimeline, type PrItem } from "../domain/pr";
 import { runTotals, runWeekly, type RunTotals, type RunWeek } from "../domain/running";
 import { periodSentence } from "../domain/sentence";
-import { dataCount, mean, periodComparison, rollingSeries, round, slice, type DayValue } from "../domain/series";
+import { dataCount, maskDates, mean, periodComparison, rollingSeries, round, slice, type DayValue } from "../domain/series";
 import { sleepSummary } from "../domain/sleep";
 import { mainLifts, strengthProgression } from "../domain/strength";
 import { EMPTY_TARGETS, targetsTimeline, type TargetHistoryRow, type TargetSnapshot } from "../domain/targets";
@@ -53,8 +54,11 @@ export type SeriesBlock = {
   kind: "line" | "bar";
   /** Values in display units (hours for sleep, km for runs). */
   points: BlockPoint[];
+  /** Days with data / days counted. Vacation days are inactive, so they are in neither number. */
   n: number;
   N: number;
+  /** Vacation days inside the range (excluded from n/N, the trend and the hit rate; logged data still shows). */
+  vacationDays: number;
   avg: number | null;
   latest: { date: string; value: number } | null;
   trend: TrendWord;
@@ -83,7 +87,7 @@ export type SleepBlock = SeriesBlock & {
 };
 
 export type InsightsData = {
-  range: { key: InsightRange; from: string; to: string; days: number; today: string };
+  range: { key: InsightRange; from: string; to: string; days: number; today: string; vacationDays: number };
   compare: { from: string; to: string } | null;
   sentence: string;
   targets: TargetSnapshot;
@@ -122,7 +126,7 @@ const toDisplay = (v: number | null, divisor: number, dp: number) => (v === null
 const FIBRE_META: MetricMeta & { trendThreshold: number } = { ...METRIC_META.protein, label: "Fibre", trendThreshold: 3 };
 const MUSCLE_META: MetricMeta = { ...METRIC_META.weight, label: "Skeletal muscle mass", threshold: 0.3 };
 
-type BlockOpts = { band?: Band | null; hit?: HitRate | null; compare: boolean };
+type BlockOpts = { band?: Band | null; hit?: HitRate | null; compare: boolean; vacation?: ReadonlySet<string> };
 
 /** `full` covers the lead-in days, the range and (when comparing) the previous period. Values are in stored units. */
 function buildBlock(
@@ -137,7 +141,8 @@ function buildBlock(
   const rolling = rollingSeries(full);
   const rollingByDate = new Map(full.map((d, i) => [d.date, rolling[i] ?? null]));
   const inRange = slice(full, from, to);
-  const { n, N } = dataCount(inRange);
+  const counted = maskDates(inRange, opts.vacation).filter((d) => !opts.vacation?.has(d.date));
+  const { n, N } = dataCount(counted);
   const withData = inRange.filter((d) => d.value !== null);
   const last = withData[withData.length - 1];
   const cmp = opts.compare ? periodComparison(full, from, to) : null;
@@ -155,9 +160,10 @@ function buildBlock(
     })),
     n,
     N,
+    vacationDays: inRange.length - counted.length,
     avg: toDisplay(mean(inRange.map((d) => d.value)).avg, div, meta.dp),
     latest: last && last.value !== null ? { date: last.date, value: toDisplay(last.value, div, meta.dp) as number } : null,
-    trend: trendLabel(inRange, trendThreshold),
+    trend: trendLabel(maskDates(inRange, opts.vacation), trendThreshold),
     comparison: cmp
       ? {
           previousAvg: toDisplay(cmp.previous.avg, div, meta.dp),
@@ -206,20 +212,22 @@ export async function getInsights(ctx: Ctx, raw: InsightsInput): Promise<Insight
   const compare = prev !== null;
   const leadFrom = addDays(from, -LEAD_DAYS);
 
-  const [curSummaries, prevSummaries, targets, readings, sleepNights, training] = await Promise.all([
+  const [curSummaries, prevSummaries, targets, readings, sleepNights, training, vacation] = await Promise.all([
     getSummaries(ctx, { from: leadFrom, to }),
     prev ? getSummaries(ctx, { from: prev.from, to: prev.to }) : Promise.resolve([] as SummaryDay[]),
     loadTargets(ctx.userId),
     loadReadingSeries(ctx, ["body_fat", "muscle", "waist"], prev ? addDays(prev.from, -LEAD_DAYS) : leadFrom, to),
     sleepRows(ctx.userId, from, to),
     getTrainingData(ctx, from, to),
+    vacationDatesInRange(ctx.userId, prev ? prev.from : leadFrom, to),
   ]);
+  const vacationInRange = [...vacation].filter((d) => d >= from && d <= to).length;
 
   const seen = new Set(prevSummaries.map((d) => d.date));
   const allSummaries = [...prevSummaries, ...curSummaries.filter((d) => !seen.has(d.date))];
   const full = (metric: Parameters<typeof seriesFromSummaries>[1]) => seriesFromSummaries(allSummaries, metric);
   const cur = targets.current;
-  const hitFor = (series: DayValue[], bandOn: (date: string) => Band | null) => hitRate(slice(series, from, to), bandOn);
+  const hitFor = (series: DayValue[], bandOn: (date: string) => Band | null) => hitRate(slice(series, from, to), bandOn, vacation);
 
   const sleepFull = full("sleep");
   const proteinFull = full("protein");
@@ -237,21 +245,25 @@ export async function getInsights(ctx: Ctx, raw: InsightsInput): Promise<Insight
 
   const sleepBlock = block("sleep", sleepFull, from, to, {
     compare,
+    vacation,
     band: bandDisplay(sleepBandOf(cur), 60),
     hit: hitFor(sleepFull, (d) => sleepBandOf(targets.on(d))),
   });
   const proteinBlock = block("protein", proteinFull, from, to, {
     compare,
+    vacation,
     band: proteinBandOf(cur),
     hit: hitFor(proteinFull, (d) => proteinBandOf(targets.on(d))),
   });
   const kcalBlock = block("kcal", kcalFull, from, to, {
     compare,
+    vacation,
     band: kcalBand(cur.kcalTarget),
     hit: hitFor(kcalFull, (d) => kcalBand(targets.on(d).kcalTarget)),
   });
   const fibreBlock = buildBlock("fibre", FIBRE_META, FIBRE_META.trendThreshold, fibreFull, from, to, {
     compare,
+    vacation,
     band: atLeast(cur.fibreTargetG),
     hit: hitFor(fibreFull, (d) => atLeast(targets.on(d).fibreTargetG)),
   });
@@ -282,10 +294,11 @@ export async function getInsights(ctx: Ctx, raw: InsightsInput): Promise<Insight
   const adh = adherence(
     inRangeSummaries.map((d) => ({ date: d.date, planned: d.plannedCount, completed: d.completedCount, skipped: d.skippedCount })),
     today,
+    vacation,
   );
 
   return {
-    range: { key: input.range, from, to, days, today },
+    range: { key: input.range, from, to, days, today, vacationDays: vacationInRange },
     compare: prev ? { from: prev.from, to: prev.to } : null,
     sentence: periodSentence({
       completed: adh.completed,
@@ -293,13 +306,14 @@ export async function getInsights(ctx: Ctx, raw: InsightsInput): Promise<Insight
       gymSessions,
       runSessions,
       proteinAvgG: mean(slice(proteinFull, from, to).map((d) => d.value)).avg,
+      vacationDays: vacationInRange,
     }),
     targets: cur,
     body: {
-      weight: block("weight", full("weight"), from, to, { compare }),
-      bodyFat: block("body_fat", readings.body_fat, from, to, { compare }),
-      waist: block("waist", readings.waist, from, to, { compare }),
-      muscle: buildBlock("muscle", MUSCLE_META, MUSCLE_META.threshold, readings.muscle, from, to, { compare }),
+      weight: block("weight", full("weight"), from, to, { compare, vacation }),
+      bodyFat: block("body_fat", readings.body_fat, from, to, { compare, vacation }),
+      waist: block("waist", readings.waist, from, to, { compare, vacation }),
+      muscle: buildBlock("muscle", MUSCLE_META, MUSCLE_META.threshold, readings.muscle, from, to, { compare, vacation }),
     },
     training: {
       gymSessions,
@@ -316,6 +330,7 @@ export async function getInsights(ctx: Ctx, raw: InsightsInput): Promise<Insight
       heatmap: heatmapData(
         inRangeSummaries.map((d) => ({ date: d.date, planned: d.plannedCount, completed: d.completedCount })),
         today,
+        vacation,
       ),
       sleep: {
         ...sleepBlock,
@@ -329,11 +344,13 @@ export async function getInsights(ctx: Ctx, raw: InsightsInput): Promise<Insight
       },
       water: block("water", waterFull, from, to, {
         compare,
+        vacation,
         band: atLeast(cur.waterTargetMl),
         hit: hitFor(waterFull, (d) => atLeast(targets.on(d).waterTargetMl)),
       }),
       steps: block("steps", stepsFull, from, to, {
         compare,
+        vacation,
         band: atLeast(cur.stepsTarget),
         hit: hitFor(stepsFull, (d) => atLeast(targets.on(d).stepsTarget)),
       }),
@@ -390,7 +407,7 @@ export async function getMetricDetail(ctx: Ctx, raw: MetricDetailInput): Promise
     href: meta.editHref,
   });
 
-  const targets = await loadTargets(ctx.userId);
+  const [targets, vacation] = await Promise.all([loadTargets(ctx.userId), vacationDatesInRange(ctx.userId, fullFrom, to)]);
   const cur = targets.current;
   let series: DayValue[];
   let entries: MetricEntry[] = [];
@@ -470,12 +487,12 @@ export async function getMetricDetail(ctx: Ctx, raw: MetricDetailInput): Promise
   }
 
   entries.sort((a, b) => (a.date === b.date ? (b.time ?? "").localeCompare(a.time ?? "") : a.date < b.date ? 1 : -1));
-  const hit = bandOn ? hitRate(slice(series, from, to), bandOn) : null;
+  const hit = bandOn ? hitRate(slice(series, from, to), bandOn, vacation) : null;
   return {
     metric,
     from,
     to,
-    block: block(metric, series, from, to, { compare: true, band: bandDisplay(band, meta.divisor), hit }),
+    block: block(metric, series, from, to, { compare: true, vacation, band: bandDisplay(band, meta.divisor), hit }),
     entries: entries.slice(0, ENTRY_LIMIT),
     editHref: meta.editHref,
     editLabel: meta.editLabel,
