@@ -1612,17 +1612,23 @@ model AssistantConversation {
 /// Full API content blocks, stored verbatim (append-only) so thinking blocks and
 /// tool_use/tool_result pairs replay unchanged on the next turn.
 model AssistantMessage {
-  id             String        @id @db.Uuid
-  userId         String        @map("user_id") @db.Uuid
-  conversationId String        @map("conversation_id") @db.Uuid
-  seq            Int
-  role           AssistantRole
-  content        Json
+  id                  String        @id @db.Uuid
+  userId              String        @map("user_id") @db.Uuid
+  conversationId      String        @map("conversation_id") @db.Uuid
+  seq                 Int
+  role                AssistantRole
+  content             Json
   /// Plain text shown in the UI for this message (user text or assistant answer).
-  displayText    String?       @map("display_text")
-  inputTokens    Int?          @map("input_tokens")
-  outputTokens   Int?          @map("output_tokens")
-  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  displayText         String?       @map("display_text")
+  inputTokens         Int?          @map("input_tokens")
+  outputTokens        Int?          @map("output_tokens")
+  /// Billing breakdown of inputTokens (uncached + cache reads + cache writes).
+  uncachedInputTokens Int?          @map("uncached_input_tokens")
+  cacheReadTokens     Int?          @map("cache_read_tokens")
+  cacheWriteTokens    Int?          @map("cache_write_tokens")
+  /// Model that served the call (may be a fallback model).
+  model               String?
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
   user         UserProfile           @relation(fields: [userId], references: [id], onDelete: Cascade)
   conversation AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
