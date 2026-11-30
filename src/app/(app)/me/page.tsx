@@ -41,7 +41,7 @@ async function MeContent() {
           timezone={me.settings.timezone}
           lengthUnit={me.settings.lengthUnit}
         />
-        <InfoRow title="Notifications" detail="Arrives in a later update" />
+        <LinkRow href="/me/notifications" title="Notifications" detail="Reminders, quiet hours and pausing" />
         <InfoRow title="Data export" detail="Arrives in a later update" />
       </MeSection>
 

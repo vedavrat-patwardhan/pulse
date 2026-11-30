@@ -72,3 +72,34 @@ export function requireSecretKey(): string {
   if (!key) throw new Error("Missing server environment variable: SUPABASE_SECRET_KEY.");
   return key;
 }
+
+const vapidSchema = z.object({
+  NEXT_PUBLIC_VAPID_PUBLIC_KEY: z.string().min(1),
+  VAPID_PRIVATE_KEY: z.string().min(1),
+  // A mailto: or https: URL identifying the sender to push services.
+  VAPID_SUBJECT: z.string().min(1),
+});
+export type VapidEnv = z.infer<typeof vapidSchema>;
+
+let vapidEnv: VapidEnv | undefined;
+
+/** Web Push keys. Lazy and separate from getServerEnv so the rest of the app runs without them. */
+export function getVapidEnv(): VapidEnv {
+  if (typeof window !== "undefined") throw new Error("getVapidEnv() must not be called in the browser.");
+  vapidEnv ??= parse(
+    vapidSchema,
+    {
+      NEXT_PUBLIC_VAPID_PUBLIC_KEY: process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY,
+      VAPID_PRIVATE_KEY: process.env.VAPID_PRIVATE_KEY,
+      VAPID_SUBJECT: process.env.VAPID_SUBJECT,
+    },
+    "web push",
+  );
+  return vapidEnv;
+}
+
+/** Shared secret for the internal reminder tick. Server only; never log it. */
+export function getCronSecret(): string {
+  if (typeof window !== "undefined") throw new Error("getCronSecret() must not be called in the browser.");
+  return parse(z.object({ CRON_SECRET: z.string().min(16) }), { CRON_SECRET: process.env.CRON_SECRET }, "cron").CRON_SECRET;
+}

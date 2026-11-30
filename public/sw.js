@@ -9,9 +9,11 @@
  * Deliberate choice: authenticated HTML is only kept as the network-first fallback copy of the
  * last visit. It is NOT an offline data store. Real offline data (reads + the write queue) comes
  * from IndexedDB (Dexie) in Phase 7. Bump CACHE_VERSION to invalidate everything.
+ * Web Push: `push` shows a notification (one tag per kind, so newer ones replace older ones) and
+ * `notificationclick` focuses an open PULSE window or opens the target page.
  * Updates wait until the page posts { type: "SKIP_WAITING" } so a workout is never interrupted.
  */
-const CACHE_VERSION = "v1";
+const CACHE_VERSION = "v2";
 const STATIC_CACHE = `pulse-static-${CACHE_VERSION}`;
 const PAGE_CACHE = `pulse-pages-${CACHE_VERSION}`;
 const PRECACHE = [
@@ -95,4 +97,50 @@ self.addEventListener("fetch", (event) => {
   } else if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/icons/")) {
     event.respondWith(cacheFirst(request));
   }
+});
+
+function safeUrl(value) {
+  // Same-origin paths only.
+  return typeof value === "string" && value.startsWith("/") && !value.startsWith("//") ? value : "/today";
+}
+
+self.addEventListener("push", (event) => {
+  let data = {};
+  try {
+    data = event.data ? event.data.json() : {};
+  } catch {
+    data = { body: event.data ? event.data.text() : "" };
+  }
+  const title = typeof data.title === "string" && data.title ? data.title : "PULSE";
+  const options = {
+    body: typeof data.body === "string" ? data.body : "",
+    icon: "/icons/icon-192.png",
+    badge: "/icons/icon-192.png",
+    tag: typeof data.tag === "string" && data.tag ? data.tag : "pulse-reminder",
+    data: { url: safeUrl(data.url) },
+  };
+  event.waitUntil(self.registration.showNotification(title, options));
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = safeUrl(event.notification.data && event.notification.data.url);
+  event.waitUntil(
+    (async () => {
+      const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const client of windows) {
+        if (new URL(client.url).origin !== self.location.origin) continue;
+        await client.focus();
+        if ("navigate" in client) {
+          try {
+            await client.navigate(target);
+          } catch {
+            // Fall through: focusing is enough.
+          }
+        }
+        return;
+      }
+      await self.clients.openWindow(target);
+    })(),
+  );
 });

@@ -6,6 +6,7 @@ import { useState, useSyncExternalStore } from "react";
 import { Avatar } from "@/components/avatar";
 import { Sidebar, type SidebarItem } from "@/components/sidebar";
 import { Toaster } from "@/components/toast-stack";
+import { ReminderTicker } from "./notifications/reminder-ticker";
 import { BottomTabs } from "./bottom-tabs";
 import { ConnectionStatus } from "./connection-status";
 import { LocalDate } from "./local-date";
@@ -101,6 +102,8 @@ export function AppShell({ email, children }: { email: string | null; children: 
       <BottomTabs />
       {/* Single toast host for the whole app; top-center keeps it clear of the mobile tab bar. */}
       <Toaster position="top-center" />
+      {/* In-app reminder fallback while PULSE is open (devices without push). */}
+      <ReminderTicker />
     </Sidebar>
   );
 }
