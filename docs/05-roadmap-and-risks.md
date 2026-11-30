@@ -44,6 +44,7 @@ All free MIT items (`@hairline/*`); no `@hairline-pro` blocks.
 7. **Macro snapshots on MealEntry** so history is immutable when foods are edited.
 8. **Personal data only via onboarding**; optional gitignored local fixture for pre-fill.
 9. **Postgres-backed rate limiter** (no new infra) for `/api/v1`.
+11. **`strict: true` but `noUncheckedIndexedAccess: false`.** Vendored Hairline sources fail that extra flag (~117 sites); patching them would make registry updates painful. Our own code should still guard indexed access explicitly.
 10. **Dexie** for IndexedDB (small, mature, good TS types) rather than raw `idb`.
 
 ## Risks and mitigations
