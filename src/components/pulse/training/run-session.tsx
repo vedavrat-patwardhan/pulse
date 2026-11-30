@@ -11,9 +11,9 @@ import { Input } from "@/components/input";
 import { SegmentedControl } from "@/components/segmented-control";
 import { Select } from "@/components/select";
 import { Sheet } from "@/components/sheet";
-import { Textarea } from "@/components/textarea";
 import { buildTimeline, formatClock, formatPace, intervalAt, pace, type RunPrescription } from "@/modules/training/domain/run";
 import type { SessionView } from "@/modules/training";
+import { FinishPain } from "./finish-pain";
 import { useSecondClock } from "../today/use-clock";
 import { cue, primeAudio, readStored, writeStored } from "./cues";
 import { formatDuration } from "./format";
@@ -85,7 +85,6 @@ export function RunSession({ session }: { session: SessionView }) {
   const [surface, setSurface] = useState("");
   const [runType, setRunType] = useState(session.run?.runType ?? "run_walk");
   const [rpe, setRpe] = useState<number | null>(null);
-  const [discomfort, setDiscomfort] = useState("");
 
   const togglePause = async () => {
     primeAudio();
@@ -138,7 +137,6 @@ export function RunSession({ session }: { session: SessionView }) {
           durationSec,
           avgHr: hrNum != null && hrNum >= 20 && hrNum <= 250 ? hrNum : null,
           surface: surface.trim() || null,
-          discomfortNote: discomfort.trim() || null,
         },
         intervals,
       }),
@@ -262,7 +260,7 @@ export function RunSession({ session }: { session: SessionView }) {
           <Input label="Surface" hint="For example road, track, trail or treadmill." value={surface} onValueChange={setSurface} maxLength={60} />
           <Select label="Run type" options={RUN_TYPES} value={runType} onValueChange={setRunType} />
           <RpePicker value={rpe} onChange={setRpe} label="How hard did it feel?" />
-          <Textarea label="Any pain or discomfort?" hint="A short note is enough. Persistent or sharp pain is worth a professional's opinion." minRows={2} maxLength={500} value={discomfort} onValueChange={setDiscomfort} />
+          <FinishPain sessionId={session.id} kind={session.kind} />
         </div>
       </Sheet>
     </div>

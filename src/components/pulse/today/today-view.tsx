@@ -6,6 +6,7 @@ import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import { EmptyState } from "@/components/empty-state";
 import { instantToLocalMinute } from "@/lib/time";
+import { allowedActions } from "@/modules/day/domain/status";
 import { pickDriftPrompt } from "@/modules/day/domain/overdue";
 import { detectDrift } from "@/modules/day/domain/shift";
 import { summarizeDay } from "@/modules/day/domain/summary";
@@ -13,11 +14,18 @@ import { ActivitySheet } from "../activity/activity-sheet";
 import { CatchUpSheet } from "../activity/catch-up-sheet";
 import { ShiftDialog } from "../activity/shift-dialog";
 import { useActivityOps } from "../activity/use-activity-ops";
+import { useWater } from "../nutrition/use-water";
+import { CheckInSheet } from "../recovery/check-in-sheet";
+import { PainLogSheet } from "../recovery/pain-log-sheet";
+import { SleepSheet } from "../sleep/sleep-sheet";
+import { StepsSheet } from "../steps/steps-sheet";
+import { sessionHref } from "../training/routes";
 import { useNow } from "../use-now";
 import { AddActivitySheet } from "./add-activity-sheet";
 import { sortActivities, type ActivityView } from "./activity-model";
 import { NowCard } from "./now-card";
 import { QuickLog } from "./quick-log";
+import { mealTypeForMinute, quickLogFlags, type TodayExtras } from "./today-model";
 import { TodayNumbers } from "./today-numbers";
 import { Timeline } from "./timeline";
 
@@ -30,9 +38,12 @@ type Props = {
   nowMinute: number;
   weekStart: string;
   weekPct: (number | null)[];
+  extras: TodayExtras;
 };
 
-export function TodayView({ date, today, tz, activities: initial, nowMinute: serverNow, weekStart, weekPct }: Props) {
+const NO_LOGS: never[] = [];
+
+export function TodayView({ date, today, tz, activities: initial, nowMinute: serverNow, weekStart, weekPct, extras }: Props) {
   const { activities, ops } = useActivityOps(initial);
   const now = useNow();
   const isToday = date === today;
@@ -40,6 +51,12 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
 
   const [selected, setSelected] = useState<{ id: string | null; open: boolean }>({ id: null, open: false });
   const [adding, setAdding] = useState(false);
+  const [sleepOpen, setSleepOpen] = useState(false);
+  const [stepsOpen, setStepsOpen] = useState(false);
+  const [painOpen, setPainOpen] = useState(false);
+  // The check-in sheet may be tied to a planned check-in activity, which completes when the sheet saves.
+  const [checkIn, setCheckIn] = useState<{ open: boolean; activityId: string | null }>({ open: false, activityId: null });
+  const water = useWater(extras.nutrition.ok ? extras.nutrition.data.waterLogs : NO_LOGS);
   const [shift, setShift] = useState({ open: false, key: 0 });
   // The list is captured when Review is pressed, so the sheet does not empty out while it closes after applying.
   const [catchUp, setCatchUp] = useState<{ open: boolean; items: ActivityView[] }>({ open: false, items: [] });
@@ -60,7 +77,35 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
       ) ?? null)
     : null;
 
-  const open = (id: string) => setSelected({ id, open: true });
+  const openCheckIn = (activityId: string | null) => setCheckIn({ open: true, activityId });
+  // A pending check-in activity opens the check-in itself; anything else opens its detail.
+  const open = (id: string) => {
+    const a = activities.find((x) => x.id === id);
+    if (a && a.category === "check_in" && allowedActions(a.status).includes("completeNow") && extras.checkIn.ok) return openCheckIn(a.id);
+    setSelected({ id, open: true });
+  };
+  const onCheckInSaved = () => {
+    const a = activities.find((x) => x.id === checkIn.activityId);
+    if (a && allowedActions(a.status).includes("completeNow")) void ops.completeNow(a);
+  };
+  const pendingCheckIn = sorted.find((a) => a.category === "check_in" && allowedActions(a.status).includes("completeNow")) ?? null;
+
+  const { nutrition, sleep, steps, checkIn: checkInData, training } = extras;
+  const meals = nutrition.ok ? nutrition.data.meals : [];
+  const activeWorkout =
+    training.ok && training.data.active
+      ? {
+          href: sessionHref(training.data.active.kind, training.data.active.id),
+          activity: sorted.find((a) => a.trainingSessionId === training.data.active?.id) ?? null,
+        }
+      : null;
+  const flags = {
+    ...quickLogFlags({ date, today, hasNext: nextForQuick !== null, sleepLogged: sleep.ok && sleep.data.night !== null }),
+  };
+  // A piece that failed to load has no sheet to open: leave its button out rather than show a dead one.
+  if (!sleep.ok) flags.sleep = false;
+  if (!steps.ok) flags.steps = false;
+  if (!checkInData.ok) flags.checkIn = false;
   const selectedActivity = activities.find((a) => a.id === selected.id) ?? null;
   const openShift = () => setShift((s) => ({ open: true, key: s.key + 1 }));
   const openCatchUp = () => setCatchUp({ open: true, items: overdue });
@@ -108,6 +153,10 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
             tz={tz}
             ops={ops}
             onOpen={open}
+            date={date}
+            activeWorkout={activeWorkout}
+            runGuardMessage={training.ok ? training.data.runGuardMessage : null}
+            onCheckIn={(a) => openCheckIn(a.id)}
           />
           {prompt === "catch-up" && (
             <Alert
@@ -135,11 +184,36 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
               Shift the rest of the day?
             </Alert>
           )}
-          <QuickLog next={nextForQuick} isToday={isToday} ops={ops} onAdd={() => setAdding(true)} />
+          <QuickLog
+            date={date}
+            next={nextForQuick}
+            flags={flags}
+            ops={ops}
+            water={water}
+            meal={mealTypeForMinute(nowMinute)}
+            checkInDone={checkInData.ok && checkInData.data !== null}
+            onAdd={() => setAdding(true)}
+            onCheckIn={() => openCheckIn(pendingCheckIn?.id ?? null)}
+            onSleep={() => setSleepOpen(true)}
+            onSteps={() => setStepsOpen(true)}
+            onPain={() => setPainOpen(true)}
+          />
         </div>
 
         <aside className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <TodayNumbers date={date} today={today} weekStart={weekStart} weekPct={weekPct} summary={summary} countable={countable} />
+          <TodayNumbers
+            date={date}
+            today={today}
+            weekStart={weekStart}
+            weekPct={weekPct}
+            summary={summary}
+            countable={countable}
+            extras={extras}
+            waterMl={nutrition.ok ? water.totalMl : null}
+            onSleep={() => setSleepOpen(true)}
+            onSteps={() => setStepsOpen(true)}
+            onCheckIn={() => openCheckIn(pendingCheckIn?.id ?? null)}
+          />
         </aside>
 
         <section aria-label="Timeline" className="lg:col-start-1">
@@ -151,7 +225,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
               </Button>
             )}
           </div>
-          <Timeline activities={activities} date={date} tz={tz} ops={ops} onOpen={open} />
+          <Timeline activities={activities} date={date} tz={tz} ops={ops} onOpen={open} meals={meals} />
         </section>
       </div>
 
@@ -162,6 +236,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
         date={date}
         tz={tz}
         ops={ops}
+        onCheckIn={(a) => openCheckIn(a.id)}
       />
       <CatchUpSheet
         open={catchUp.open}
@@ -178,6 +253,37 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
         drift={drift}
         activities={activities}
       />
+      {checkInData.ok && (
+        <CheckInSheet
+          open={checkIn.open}
+          onOpenChange={(o) => setCheckIn((c) => ({ ...c, open: o }))}
+          localDate={date}
+          initial={checkInData.data}
+          onSaved={onCheckInSaved}
+        />
+      )}
+      {sleep.ok && (
+        <SleepSheet
+          open={sleepOpen}
+          onOpenChange={setSleepOpen}
+          initial={sleep.data.night}
+          wakeDate={date}
+          today={today}
+          defaults={{ bedMinute: sleep.data.targets.bedMinute, wakeMinute: sleep.data.targets.wakeMinute }}
+          knownNights={sleep.data.night ? { [date]: sleep.data.night } : undefined}
+        />
+      )}
+      {steps.ok && (
+        <StepsSheet
+          open={stepsOpen}
+          onOpenChange={setStepsOpen}
+          date={date}
+          today={today}
+          target={steps.data.target}
+          knownDays={steps.data.day && steps.data.day.steps !== null ? { [date]: steps.data.day } : undefined}
+        />
+      )}
+      <PainLogSheet open={painOpen} onOpenChange={setPainOpen} />
       {toolbar}
     </div>
   );

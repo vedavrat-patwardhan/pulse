@@ -1,17 +1,22 @@
 "use client";
 
-import { Check, ChevronRight, Pause, Play } from "lucide-react";
+import { Check, ChevronRight, ClipboardCheck, Pause, Play, Utensils } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { NumberRoll } from "@/components/number-roll";
 import { TextMorph } from "@/components/text-morph";
 import { formatMinute } from "@/lib/time";
 import type { DaySummary } from "@/modules/day/domain/summary";
+import { isTrainingCategory, StartSessionButton } from "../training/start-session-button";
 import { StatusLabel } from "../activity/status-label";
 import type { ActivityOps } from "../activity/use-activity-ops";
 import { CATEGORY_LABEL, type Category } from "../category-meta";
 import { formatClock, type ActivityView } from "./activity-model";
 import { LiveTimer } from "./live-timer";
+import { mealLogHref, mealTypeForActivity, trainingActionLabel } from "./today-model";
+import { MEAL_LABEL } from "@/modules/nutrition/domain/nutrition";
 
 const BTN = "min-h-11";
 
@@ -28,11 +33,18 @@ type Props = {
   tz: string;
   ops: ActivityOps;
   onOpen: (id: string) => void;
+  date: string;
+  /** The training session in progress, if any; `activity` is the planned activity linked to it. */
+  activeWorkout: { href: string; activity: ActivityView | null } | null;
+  /** Pain-guard advice for a planned run, shown quietly under it. */
+  runGuardMessage: string | null;
+  onCheckIn: (a: ActivityView) => void;
 };
 
 const planned = (a: ActivityView) => `${formatMinute(a.plannedStartMinute)}–${formatMinute(a.plannedEndMinute)}`;
 
-export function NowCard({ current, next, nextIsLate, following, summary, isToday, tz, ops, onOpen }: Props) {
+export function NowCard({ current, next, nextIsLate, following, summary, isToday, tz, ops, onOpen, date, activeWorkout, runGuardMessage, onCheckIn }: Props) {
+  const router = useRouter();
   if (!isToday) {
     return (
       <section aria-label="Day summary" className="rounded-[10px] border border-border bg-card p-5">
@@ -67,6 +79,10 @@ export function NowCard({ current, next, nextIsLate, following, summary, isToday
 
   const label = current ? "Now" : nextIsLate ? "Still open" : "Next";
   const category = CATEGORY_LABEL[focus.category as Category];
+  const training = isTrainingCategory(focus.category);
+  const mealType = mealTypeForActivity(focus);
+  const isCheckIn = focus.category === "check_in";
+  const resuming = focus.status === "in_progress" || focus.status === "paused" || focus.trainingSessionId !== null;
 
   return (
     <section aria-label={label} className="rounded-[10px] border border-border bg-card p-5">
@@ -92,10 +108,70 @@ export function NowCard({ current, next, nextIsLate, following, summary, isToday
         </TextMorph>
       </p>
 
-      {current && <LiveTimer activity={current} className="mt-4 block text-[40px] leading-none" />}
+      {current && !training && <LiveTimer activity={current} className="mt-4 block text-[40px] leading-none" />}
+
+      {isToday && activeWorkout && (
+        <p className="mt-4 flex flex-wrap items-center gap-x-2 text-[14px] text-muted-foreground tabular-nums">
+          <span className="font-medium text-foreground">Workout in progress</span>
+          {activeWorkout.activity && (
+            <>
+              <span aria-hidden>·</span>
+              <LiveTimer activity={activeWorkout.activity} className="text-[14px] text-foreground" />
+            </>
+          )}
+          <span aria-hidden>·</span>
+          <Link
+            href={activeWorkout.href}
+            className="inline-flex min-h-11 items-center font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+          >
+            Open
+          </Link>
+        </p>
+      )}
+      {training && focus.category === "run" && runGuardMessage && (
+        <p className="mt-3 text-[13px] text-muted-foreground">{runGuardMessage}</p>
+      )}
 
       <div className="mt-5 flex flex-wrap gap-2">
-        {current ? (
+        {training ? (
+          <>
+            <StartSessionButton
+              activityId={focus.id}
+              category={focus.category}
+              label={trainingActionLabel(focus.category, resuming)}
+              variant="primary"
+              className={BTN}
+            />
+            {current && (
+              <Button variant="secondary" className={BTN} icon={<Check aria-hidden className="size-4" />} onClick={() => void ops.complete(current)}>
+                Complete
+              </Button>
+            )}
+          </>
+        ) : mealType ? (
+          <>
+            <Button variant="primary" className={BTN} icon={<Utensils aria-hidden className="size-4" />} onClick={() => router.push(mealLogHref(mealType, date))}>
+              Log {MEAL_LABEL[mealType].toLowerCase()}
+            </Button>
+            <Button
+              variant="secondary"
+              className={BTN}
+              icon={<Check aria-hidden className="size-4" />}
+              onClick={() => void (current ? ops.complete(current) : ops.completeNow(focus))}
+            >
+              Done
+            </Button>
+          </>
+        ) : isCheckIn ? (
+          <>
+            <Button variant="primary" className={BTN} icon={<ClipboardCheck aria-hidden className="size-4" />} onClick={() => onCheckIn(focus)}>
+              Check in
+            </Button>
+            <Button variant="secondary" className={BTN} icon={<Check aria-hidden className="size-4" />} onClick={() => void (current ? ops.complete(current) : ops.completeNow(focus))}>
+              Done
+            </Button>
+          </>
+        ) : current ? (
           <>
             {current.status === "paused" ? (
               <Button variant="secondary" className={BTN} icon={<Play aria-hidden className="size-4" />} onClick={() => void ops.resume(current)}>

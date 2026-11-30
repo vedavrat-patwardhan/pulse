@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, Clock, Pause, Play, RotateCcw, SkipForward, Trash2 } from "lucide-react";
+import { Check, ClipboardCheck, Clock, Pause, Play, RotateCcw, SkipForward, Trash2, Utensils } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, type ButtonVariant } from "@/components/button";
 import { Dialog } from "@/components/dialog";
@@ -10,10 +11,13 @@ import { Sheet } from "@/components/sheet";
 import { StepperInput } from "@/components/stepper-input";
 import { TimePicker } from "@/components/time-picker";
 import { formatMinute, instantToLocalMinute, plannedToInstant } from "@/lib/time";
+import { MEAL_LABEL } from "@/modules/nutrition/domain/nutrition";
 import { allowedActions, RESCHEDULABLE_FROM, type TransitionAction } from "@/modules/day/domain/status";
 import { CATEGORIES, CATEGORY_LABEL, type Category } from "../category-meta";
 import { deltaLabel, deltaMinutes, durationLabel, formatClock, timeToMinute, type ActivityView } from "../today/activity-model";
+import { mealLogHref, mealTypeForActivity, trainingActionLabel } from "../today/today-model";
 import { useMediaQuery } from "../today/use-clock";
+import { isTrainingCategory, StartSessionButton } from "../training/start-session-button";
 import { StatusLabel } from "./status-label";
 import type { ActivityOps } from "./use-activity-ops";
 
@@ -213,13 +217,18 @@ function Detail({
   tz,
   ops,
   onDelete,
+  onCheckIn,
 }: {
   a: ActivityView;
   date: string;
   tz: string;
   ops: ActivityOps;
   onDelete: () => void;
+  onCheckIn?: (a: ActivityView) => void;
 }) {
+  const router = useRouter();
+  const mealType = mealTypeForActivity(a);
+  const contextual = a.status !== "skipped";
   const planned = Math.max(1, a.plannedEndMinute - a.plannedStartMinute);
   const [doneDur, setDoneDur] = useState(planned);
   const run = (action: TransitionAction) => {
@@ -269,6 +278,25 @@ function Detail({
 
       <Row label="Actions">
         <div className="flex flex-wrap items-center gap-2">
+          {contextual && isTrainingCategory(a.category) && (
+            <StartSessionButton
+              activityId={a.id}
+              category={a.category}
+              label={trainingActionLabel(a.category, a.status === "in_progress" || a.status === "paused" || a.trainingSessionId !== null)}
+              variant="primary"
+              className={BTN}
+            />
+          )}
+          {contextual && mealType && (
+            <Button variant="primary" className={BTN} icon={<Utensils aria-hidden className="size-4" />} onClick={() => router.push(mealLogHref(mealType, date))}>
+              Log {MEAL_LABEL[mealType].toLowerCase()}
+            </Button>
+          )}
+          {contextual && a.category === "check_in" && onCheckIn && (
+            <Button variant="primary" className={BTN} icon={<ClipboardCheck aria-hidden className="size-4" />} onClick={() => onCheckIn(a)}>
+              Check in
+            </Button>
+          )}
           {actions.map((action) => {
             const meta = ACTION_META[action];
             return (
@@ -330,6 +358,7 @@ export function ActivitySheet({
   date,
   tz,
   ops,
+  onCheckIn,
 }: {
   activity: ActivityView | null;
   open: boolean;
@@ -337,6 +366,8 @@ export function ActivitySheet({
   date: string;
   tz: string;
   ops: ActivityOps;
+  /** Opens the check-in sheet for a check-in activity (and completes it on save). */
+  onCheckIn?: (a: ActivityView) => void;
 }) {
   const desktop = useMediaQuery("(min-width: 1024px)");
   const [confirming, setConfirming] = useState(false);
@@ -350,7 +381,7 @@ export function ActivitySheet({
         width={440}
         title="Activity"
       >
-        {activity && <Detail a={activity} date={date} tz={tz} ops={ops} onDelete={() => setConfirming(true)} />}
+        {activity && <Detail a={activity} date={date} tz={tz} ops={ops} onDelete={() => setConfirming(true)} onCheckIn={onCheckIn} />}
       </Sheet>
       <Dialog
         open={confirming}

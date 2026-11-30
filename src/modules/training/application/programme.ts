@@ -7,7 +7,8 @@ import { ConflictError, InvalidInputError, NotFoundError } from "@/lib/errors";
 import { addDays, fromDbDate, toDbDate, weekdayOf } from "@/lib/local-date";
 import { todayIn } from "@/lib/time";
 import { buildProgramme, weekNumberOn } from "../domain/programme";
-import { describeRunPrescription, type RunPrescription } from "../domain/run";
+import { recentPainForRunGuard } from "@/modules/recovery/application/pain";
+import { describeRunPrescription, runProgressionGuard, type RunPrescription } from "../domain/run";
 import type { ProgressionRule } from "../domain/strength";
 import {
   addTemplateExerciseSchema,
@@ -348,6 +349,8 @@ export type ScheduledSession = {
   summary: string | null;
   /** The session already started or finished for this date from this template, if any. */
   session: { id: string; status: string } | null;
+  /** Run templates only: set when recent shin/calf/foot pain means this week's run volume should be held. */
+  runGuard: { holdVolume: true; message: string } | null;
 };
 
 /** The programme's session for a date: template plus that week's prescription, or null. */
@@ -373,7 +376,18 @@ export async function getScheduledSession(ctx: Ctx, rawInput: { localDate: strin
   ]);
   if (!template) return null;
   const prescription = (ws.prescription as Json | null) ?? null;
-  return { planId: plan.id, weekNumber, isDeload: week.isDeload, template, prescription, summary: runSummary(prescription, template.kind), session: existing };
+  let runGuard: ScheduledSession["runGuard"] = null;
+  if (template.kind === "run") {
+    // A pain-read failure must not hide the session: the guard is advice, not a gate.
+    const pain = await recentPainForRunGuard(ctx).catch(() => []);
+    const guard = runProgressionGuard({
+      lastWeeksRunSec: [],
+      proposedSec: 1,
+      recentPain: pain.map((p) => ({ area: p.bodyArea, intensity: p.intensity })),
+    });
+    if (guard.reason === "pain") runGuard = { holdVolume: true, message: guard.message };
+  }
+  return { planId: plan.id, weekNumber, isDeload: week.isDeload, template, prescription, summary: runSummary(prescription, template.kind), session: existing, runGuard };
 }
 
 // ── Template editing ────────────────────────────────────────────────────────

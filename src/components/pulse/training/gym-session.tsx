@@ -21,6 +21,7 @@ import { StepperInput } from "@/components/stepper-input";
 import { Textarea } from "@/components/textarea";
 import { toast } from "@/components/toast-stack";
 import type { ExerciseView, SessionExerciseView, SessionView, SetView } from "@/modules/training";
+import { FinishPain } from "./finish-pain";
 import { useSecondClock } from "../today/use-clock";
 import { primeAudio } from "./cues";
 import { ExercisePicker } from "./exercise-picker";
@@ -89,7 +90,6 @@ export function GymSession({ session }: { session: SessionView }) {
   const [finishOpen, setFinishOpen] = useState(false);
   const [rpe, setRpe] = useState<number | null>(null);
   const [notes, setNotes] = useState("");
-  const [discomfort, setDiscomfort] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -157,7 +157,7 @@ export function GymSession({ session }: { session: SessionView }) {
 
   const finish = async () => {
     setBusy(true);
-    const res = await run(() => finishSessionAction({ id: session.id, baseVersion: session.version, rpe, notes: notes || null, discomfortNote: discomfort || null }));
+    const res = await run(() => finishSessionAction({ id: session.id, baseVersion: session.version, rpe, notes: notes || null }));
     setBusy(false);
     if (res) {
       rest.clear();
@@ -343,7 +343,7 @@ export function GymSession({ session }: { session: SessionView }) {
         <div className="space-y-4">
           <RpePicker value={rpe} onChange={setRpe} label="How hard was the whole session?" />
           <Textarea label="Notes" minRows={2} maxLength={1000} value={notes} onValueChange={setNotes} />
-          <Textarea label="Any pain or discomfort?" hint="A short note is enough. Persistent or sharp pain is worth a professional's opinion." minRows={2} maxLength={500} value={discomfort} onValueChange={setDiscomfort} />
+          <FinishPain sessionId={session.id} kind={session.kind} />
           <Badge tone="neutral" size="sm">Not medical advice</Badge>
         </div>
       </Sheet>

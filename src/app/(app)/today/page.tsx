@@ -11,10 +11,27 @@ import { isLocalDate } from "@/lib/local-date";
 import { todayIn } from "@/lib/time";
 import { getDay, getWeek } from "@/modules/day";
 import { summarizeDay } from "@/modules/day/domain/summary";
+import { getNutritionDay } from "@/modules/nutrition";
+import { getCheckIn, getPainWarnings } from "@/modules/recovery";
+import { getSleepRange } from "@/modules/sleep";
+import { getStepsRange } from "@/modules/steps";
+import { getActiveSession, getScheduledSession } from "@/modules/training";
+import type { Loaded, TodayExtras } from "@/components/pulse/today/today-model";
 
 export const metadata: Metadata = { title: "Today", robots: { index: false, follow: false } };
 
 type SearchParams = Promise<{ date?: string | string[] }>;
+
+/** One piece of Today failing must not take the page down: it becomes `{ ok: false }` and a calm inline note. */
+async function settle<T>(label: string, work: () => Promise<T>): Promise<Loaded<T>> {
+  try {
+    return { ok: true, data: await work() };
+  } catch (err) {
+    // Server-side only; the user sees a calm inline note instead.
+    console.error(`[today] failed to load ${label}:`, err instanceof Error ? err.message : err);
+    return { ok: false };
+  }
+}
 
 // Auth, the user's timezone and ?date= are all request data: read inside <Suspense>.
 async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
@@ -27,7 +44,48 @@ async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
   const date = isLocalDate(requested) ? requested : today;
   const weekStart = weekStartOf(date);
 
-  const [day, week] = await Promise.all([getDay(ctx, date), getWeek(ctx, weekStart)]);
+  const [day, week, nutrition, checkIn, sleep, steps, pain, training] = await Promise.all([
+    getDay(ctx, date),
+    getWeek(ctx, weekStart),
+    settle("nutrition", async () => {
+      const n = await getNutritionDay(ctx, { localDate: date });
+      return {
+        meals: n.meals.map((m) => ({
+          type: m.type,
+          mealId: m.mealId,
+          kcal: m.totals.kcal,
+          proteinG: m.totals.proteinG,
+          entries: m.entries.length,
+        })),
+        kcal: n.totals.kcal,
+        kcalTarget: n.targets.kcalTarget,
+        proteinG: n.totals.proteinG,
+        proteinMinG: n.targets.proteinMinG,
+        proteinMaxG: n.targets.proteinMaxG,
+        waterTargetMl: n.water.targetMl,
+        waterLogs: n.water.logs,
+      };
+    }),
+    settle("check-in", () => getCheckIn(ctx, date)),
+    // Sleep belongs to the day you woke up: the viewed date is the wake date.
+    settle("sleep", async () => {
+      const r = await getSleepRange(ctx, { from: date, to: date });
+      return { night: r.days[0]?.night ?? null, targets: r.targets };
+    }),
+    settle("steps", async () => {
+      const r = await getStepsRange(ctx, { from: date, to: date });
+      return { day: r.days[0] ?? null, target: r.target };
+    }),
+    settle("pain warnings", () => getPainWarnings(ctx)),
+    settle("training", async () => {
+      const [active, scheduled] = await Promise.all([getActiveSession(ctx), getScheduledSession(ctx, date)]);
+      return {
+        active: active ? { id: active.id, kind: active.kind } : null,
+        runGuardMessage: scheduled?.runGuard?.message ?? null,
+      };
+    }),
+  ]);
+  const extras: TodayExtras = { nutrition, checkIn, sleep, steps, pain, training };
   // Only days that already have a plan carry a figure; the viewed day is overridden live on the client.
   const weekPct = week.map((d) => (d.plan ? summarizeDay(d.activities, 0).completionPct : null));
 
@@ -50,6 +108,7 @@ async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
           nowMinute={day.nowMinute}
           weekStart={weekStart}
           weekPct={weekPct}
+          extras={extras}
         />
       </div>
     </div>

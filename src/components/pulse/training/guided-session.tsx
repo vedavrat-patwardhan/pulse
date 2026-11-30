@@ -10,6 +10,7 @@ import { Button } from "@/components/button";
 import { Sheet } from "@/components/sheet";
 import { Textarea } from "@/components/textarea";
 import type { SessionView } from "@/modules/training";
+import { FinishPain } from "./finish-pain";
 import { useSecondClock } from "../today/use-clock";
 import { BreathGuide } from "./breath-guide";
 import { cue, primeAudio, readStored, writeStored } from "./cues";
@@ -50,7 +51,6 @@ export function GuidedSession({ session }: { session: SessionView }) {
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [rpe, setRpe] = useState<number | null>(null);
   const [notes, setNotes] = useState("");
-  const [discomfort, setDiscomfort] = useState("");
 
   const finished = state != null && state.idx >= steps.length;
   const step = state && !finished ? steps[state.idx] : null;
@@ -90,7 +90,7 @@ export function GuidedSession({ session }: { session: SessionView }) {
 
   const finish = async () => {
     setBusy(true);
-    const res = await run(() => finishSessionAction({ id: session.id, baseVersion: session.version, rpe, notes: notes.trim() || null, discomfortNote: discomfort.trim() || null }));
+    const res = await run(() => finishSessionAction({ id: session.id, baseVersion: session.version, rpe, notes: notes.trim() || null }));
     setBusy(false);
     if (res) {
       writeStored(key, null);
@@ -212,7 +212,7 @@ export function GuidedSession({ session }: { session: SessionView }) {
         <div className="space-y-4">
           <RpePicker value={rpe} onChange={setRpe} label="How hard did it feel? (optional)" />
           <Textarea label="Notes" minRows={2} maxLength={1000} value={notes} onValueChange={setNotes} />
-          <Textarea label="Any pain or discomfort?" hint="A short note is enough." minRows={2} maxLength={500} value={discomfort} onValueChange={setDiscomfort} />
+          <FinishPain sessionId={session.id} kind={session.kind} />
         </div>
       </Sheet>
     </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { Clock, RotateCcw, SkipForward } from "lucide-react";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/badge";
 import { Collapsible } from "@/components/collapsible";
@@ -10,19 +11,67 @@ import { StatusLabel } from "../activity/status-label";
 import { useChanged } from "../activity/use-changed";
 import type { ActivityOps } from "../activity/use-activity-ops";
 import { CATEGORY_LABEL, type Category } from "../category-meta";
+import { sessionHref } from "../training/routes";
+import { isTrainingCategory } from "../training/start-session-button";
+import { loggedForMeal, mealLogHref, mealTypeForActivity, type MealSummary } from "./today-model";
 import {
   collapseFinished,
   deltaLabel,
   deltaMinutes,
+  durationLabel,
   formatClock,
   isBackground,
   sortActivities,
   type ActivityView,
 } from "./activity-model";
 
-type RowProps = { activity: ActivityView; date: string; tz: string; ops: ActivityOps; onOpen: (id: string) => void };
+type RowProps = {
+  activity: ActivityView;
+  date: string;
+  tz: string;
+  ops: ActivityOps;
+  onOpen: (id: string) => void;
+  meals: readonly MealSummary[];
+};
 
-function RowBody({ activity: a, date, tz, onOpen }: Omit<RowProps, "ops">) {
+const LINK =
+  "inline-flex min-h-11 items-center font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
+
+/** Under a row, aligned with its title: a workout's session state or a meal's logged totals, each with its link. */
+function RowExtras({ activity: a, date, meals }: Pick<RowProps, "activity" | "date" | "meals">) {
+  if (a.status === "skipped") return null;
+  if (isTrainingCategory(a.category) && a.trainingSessionId) {
+    const live = a.status === "in_progress" || a.status === "paused";
+    const done = a.status === "completed";
+    if (!live && !done) return null;
+    return (
+      <p className="flex flex-wrap items-center gap-x-2 pl-[60px] text-[12.5px] text-muted-foreground tabular-nums">
+        <Badge size="sm" tone={live ? "primary" : "success"}>
+          {live ? "Workout in progress" : "Workout done"}
+        </Badge>
+        {done && a.actualDurationMin !== null && <span>{durationLabel(a.actualDurationMin)}</span>}
+        <Link href={live ? sessionHref(a.category, a.trainingSessionId) : `/train/history/${a.trainingSessionId}`} className={LINK}>
+          {live ? "Open" : "View"}
+        </Link>
+      </p>
+    );
+  }
+  const type = mealTypeForActivity(a);
+  if (type) {
+    const logged = loggedForMeal(a, meals);
+    return (
+      <p className="flex flex-wrap items-center gap-x-2 pl-[60px] text-[12.5px] text-muted-foreground tabular-nums">
+        <span>{logged ? `${Math.round(logged.kcal)} kcal · ${Math.round(logged.proteinG)} g protein` : "Not logged"}</span>
+        <Link href={mealLogHref(type, date)} className={LINK}>
+          {logged ? "Edit" : "Log"}
+        </Link>
+      </p>
+    );
+  }
+  return null;
+}
+
+function RowBody({ activity: a, date, tz, onOpen }: Pick<RowProps, "activity" | "date" | "tz" | "onOpen">) {
   const delta = deltaMinutes(a, date, tz);
   const actual = a.actualStartAt
     ? `${formatClock(a.actualStartAt, tz)}${a.actualEndAt ? ` → ${formatClock(a.actualEndAt, tz)}` : " →"}`
@@ -54,7 +103,7 @@ function RowBody({ activity: a, date, tz, onOpen }: Omit<RowProps, "ops">) {
   );
 }
 
-function Row({ activity: a, date, tz, ops, onOpen }: RowProps) {
+function Row({ activity: a, date, tz, ops, onOpen, meals }: RowProps) {
   const trailing: SwipeAction[] = [];
   if (a.status === "upcoming" || a.status === "paused") {
     trailing.push({
@@ -97,6 +146,7 @@ function Row({ activity: a, date, tz, ops, onOpen }: RowProps) {
       meta={<StatusLabel status={a.status} />}
     >
       <RowBody activity={a} date={date} tz={tz} onOpen={onOpen} />
+      <RowExtras activity={a} date={date} meals={meals} />
     </SwipeActions>
   );
 }
@@ -119,11 +169,11 @@ function WorkBand({ activity: a, onOpen }: { activity: ActivityView; onOpen: (id
 }
 
 /** One timeline entry. Rises in on first paint (staggered for the first six); a status change settles with a soft highlight. */
-function Item({ activity: a, index, date, tz, ops, onOpen }: RowProps & { index: number }) {
+function Item({ activity: a, index, date, tz, ops, onOpen, meals }: RowProps & { index: number }) {
   const changed = useChanged(a.status);
   return (
     <li className="motion-rise relative" style={{ "--i": index } as React.CSSProperties}>
-      {isBackground(a) ? <WorkBand activity={a} onOpen={onOpen} /> : <Row activity={a} date={date} tz={tz} ops={ops} onOpen={onOpen} />}
+      {isBackground(a) ? <WorkBand activity={a} onOpen={onOpen} /> : <Row activity={a} date={date} tz={tz} ops={ops} onOpen={onOpen} meals={meals} />}
       {changed && <span key={a.status} aria-hidden className="motion-settle pointer-events-none absolute inset-0" />}
     </li>
   );
@@ -149,12 +199,14 @@ export function Timeline({
   tz,
   ops,
   onOpen,
+  meals,
 }: {
   activities: ActivityView[];
   date: string;
   tz: string;
   ops: ActivityOps;
   onOpen: (id: string) => void;
+  meals: readonly MealSummary[];
 }) {
   const { visible, hidden } = useMemo(() => collapseFinished(sortActivities(activities)), [activities]);
   const hiddenNoun = hidden.every((a) => a.status === "completed") ? "completed" : "finished";
@@ -175,7 +227,7 @@ export function Timeline({
   }, [leaving]);
 
   const item = (a: ActivityView, index: number) => (
-    <Item key={a.id} activity={a} index={index} date={date} tz={tz} ops={ops} onOpen={onOpen} />
+    <Item key={a.id} activity={a} index={index} date={date} tz={tz} ops={ops} onOpen={onOpen} meals={meals} />
   );
 
   return (
