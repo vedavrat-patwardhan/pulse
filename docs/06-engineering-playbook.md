@@ -1,0 +1,46 @@
+# 06 — Engineering Playbook (rules for every implementer)
+
+Read `AGENTS.md` (Next.js 16 has breaking changes; the docs are in `node_modules/next/dist/docs/`) and the relevant docs in this folder before coding.
+
+## Stack facts
+- Next 16.4 App Router under `src/app`, React 19, Cache Components ON. Reading `searchParams`, `params`, `cookies()` or uncached data must happen inside a `<Suspense>` boundary, or the dev server warns ("instant-shell-url-data"). The pattern is in `src/app/(auth)/login/page.tsx`.
+- Middleware is `src/proxy.ts`.
+- Prisma 7.10.1: `prisma.config.ts` (loads `.env.local`), client generated at `src/generated/prisma` (import from `@/generated/prisma/client`, check the existing code for the exact path), db client in `src/lib/db.ts`. Run the CLI as `./node_modules/.bin/prisma` (`pnpm exec prisma` trips pnpm's build-script check).
+- TS `strict: true`. `noUncheckedIndexedAccess` is off, but guard indexed access in our own code anyway.
+- UI: Hairline UI components live in `src/components/*.tsx` (installed with `pnpm dlx shadcn@latest add @hairline/<name> --yes`). PULSE compositions live in `src/components/pulse/`. Icons are in `src/components/icons/`. Use theme classes only (`bg-background bg-card text-foreground text-muted-foreground border-border bg-primary text-primary-foreground text-success text-warning text-destructive`, `font-display` for big numerals, `tabular-nums`). Light theme only. No hard-coded hex colours in our code.
+- Auth: `requireUser()` from `@/lib/auth` returns `{ id, email }`. Build a context with `{ userId, tz }` (tz from `UserSettings.timezone`). `src/lib/context.ts` has the type; add a `getCtx()` helper there if it's missing.
+
+## Architecture rules
+- Module layout: `src/modules/<domain>/{domain,application,infrastructure}/` plus `schemas.ts` (zod) and `index.ts` (public API).
+- **domain/**: pure TS, no Prisma/React/Next imports. All business rules live here, with unit tests in `tests/unit/<domain>/*.test.ts`.
+- **application/**: use cases `fn(ctx, input)`. Validate input with zod. Use `db.$transaction` for multi-row writes. Write `AuditLog` (via `writeAudit`) for edits to past data, deletions and target changes. Bump `version`, and check `baseVersion` → `ConflictError`. This is the ONLY place mutations happen.
+- **infrastructure/**: Prisma repositories. EVERY query filters by `userId`. Soft-deleted rows (`deletedAt`) are excluded by default.
+- Server actions live next to routes (`actions.ts`, `"use server"`). They call `requireUser()`, build ctx, call a use case, `revalidatePath`, and return `{ ok: true, data } | { ok: false, error }`. Never trust client-sent userId.
+- IDs for client-creatable rows: `uuidv7()` from the `uuidv7` package.
+- Time: use `src/lib/time.ts` helpers only. Local schedule = `(localDate "YYYY-MM-DD", minute)`. Instants = `Date` (timestamptz). `localDate` is a Prisma `@db.Date`, so convert with a single helper (UTC-midnight Date ↔ "YYYY-MM-DD") and never via `toISOString()` of a local instant.
+- Units are stored canonically (kg, cm, ml, g, kcal, m, sec), with the entered unit stored alongside where relevant.
+- Missing data is `null`, never `0`.
+- No fake data in production code paths. No non-functional buttons: anything not implemented yet is simply absent.
+- Health copy: no diagnoses, no guarantees, and suggest a professional when the rules say so.
+
+## Database migrations (IMPORTANT)
+1. Edit `prisma/schema.prisma`.
+2. Generate SQL by diffing the live DB against the schema, with the update notice suppressed and the output written to a file:
+   ```bash
+   mkdir -p prisma/migrations/<YYYYMMDDHHMMSS>_<name>
+   PRISMA_HIDE_UPDATE_MESSAGE=1 CHECKPOINT_DISABLE=1 ./node_modules/.bin/prisma migrate diff \
+     --from-config-datasource --to-schema prisma/schema.prisma --script \
+     --output prisma/migrations/<YYYYMMDDHHMMSS>_<name>/migration.sql
+   ```
+   (Check `prisma migrate diff --help` if a flag name differs in 7.10.)
+3. **Inspect the SQL.** Delete any statement that drops or alters objects Prisma doesn't model: the `user_profile_id_auth_users_fkey` FK, CHECK constraints, RLS policies, `ENABLE ROW LEVEL SECURITY`. The file must contain only plain SQL (no box-drawing characters or notices).
+4. Append to the same file: CHECK constraints for the new tables, `ALTER TABLE … ENABLE ROW LEVEL SECURITY`, and owner policies (copy the pattern in `prisma/migrations/20261130130100_security/migration.sql`). App-provided reference rows with `user_id IS NULL` get an extra `FOR SELECT TO authenticated USING (user_id IS NULL OR user_id = (select auth.uid()))` policy.
+5. **Do NOT apply it** (`migrate deploy`/`dev`/`db push` are forbidden for implementers). The lead reviews and applies it. Run `./node_modules/.bin/prisma validate` and `pnpm db:generate`.
+
+## Verification (what "done" means)
+- `pnpm exec eslint <changed files>` is clean.
+- File-scoped typecheck: a temp tsconfig in your scratchpad that `extends` the project tsconfig, with `files` = your changed files + `next-env.d.ts` + `src/types/**/*.d.ts` if any. Never run a whole-project `tsc`.
+- Unit tests for every domain rule (`pnpm test`). Integration tests (`tests/integration`, real DB, `describe.skipIf(!process.env.DATABASE_URL)`) only after the lead has applied the migration. Write them; the lead runs them.
+- Do NOT run `pnpm build` / `pnpm dev` / Playwright when another implementer may be running in parallel. The lead runs them.
+- Do NOT commit. The lead reviews, builds, commits and pushes.
+- Report: files changed, public API (signatures), migration path, check results, and anything deferred or uncertain.
