@@ -54,6 +54,16 @@ export const applyShiftSchema = z.object({
 });
 export type ApplyShiftInput = z.input<typeof applyShiftSchema>;
 
+export const resolveOverdueSchema = z.object({
+  localDate: localDateSchema,
+  items: z
+    .array(z.object({ id: uuid, baseVersion, action: z.enum(["done", "skip"]) }))
+    .min(1)
+    .max(100)
+    .refine((items) => new Set(items.map((x) => x.id)).size === items.length, "Each activity can be resolved once"),
+});
+export type ResolveOverdueInput = z.input<typeof resolveOverdueSchema>;
+
 export const undoShiftSchema = z.object({ batchId: uuid });
 export type UndoShiftInput = z.input<typeof undoShiftSchema>;
 

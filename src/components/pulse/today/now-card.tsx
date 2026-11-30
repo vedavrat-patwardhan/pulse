@@ -3,6 +3,8 @@
 import { Check, ChevronRight, Pause, Play } from "lucide-react";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
+import { NumberRoll } from "@/components/number-roll";
+import { TextMorph } from "@/components/text-morph";
 import { formatMinute } from "@/lib/time";
 import type { DaySummary } from "@/modules/day/domain/summary";
 import { StatusLabel } from "../activity/status-label";
@@ -35,8 +37,8 @@ export function NowCard({ current, next, nextIsLate, following, summary, isToday
     return (
       <section aria-label="Day summary" className="rounded-[10px] border border-border bg-card p-5">
         <p className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">Day summary</p>
-        <p className="mt-2 font-display text-[28px] leading-tight">
-          {summary.completed} of {summary.total} completed
+        <p className="mt-2 font-display text-[28px] leading-tight tabular-nums">
+          <NumberRoll value={summary.completed} locales="en-GB" duration={500} /> of {summary.total} completed
         </p>
         <p className="mt-1 text-[14px] text-muted-foreground">
           {summary.skipped > 0 ? `${summary.skipped} skipped. ` : ""}
@@ -52,7 +54,7 @@ export function NowCard({ current, next, nextIsLate, following, summary, isToday
       <section aria-label="Now" className="rounded-[10px] border border-border bg-card p-5">
         <p className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">Now</p>
         <p className="mt-2 font-display text-[28px] leading-tight">
-          {summary.total === 0 ? "Nothing planned" : "The plan is done"}
+          <TextMorph animateWidth={false}>{summary.total === 0 ? "Nothing planned" : "The plan is done"}</TextMorph>
         </p>
         <p className="mt-1 text-[14px] text-muted-foreground">
           {summary.total === 0
@@ -69,7 +71,9 @@ export function NowCard({ current, next, nextIsLate, following, summary, isToday
   return (
     <section aria-label={label} className="rounded-[10px] border border-border bg-card p-5">
       <div className="flex items-start justify-between gap-3">
-        <p className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">{label}</p>
+        <p className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">
+          <TextMorph>{label}</TextMorph>
+        </p>
         {current ? (
           <Badge tone={current.status === "paused" ? "warning" : "primary"} size="sm" icon={<StatusIcon paused={current.status === "paused"} />}>
             {current.status === "paused" ? "Paused" : "In progress"}
@@ -79,10 +83,13 @@ export function NowCard({ current, next, nextIsLate, following, summary, isToday
         )}
       </div>
 
-      <h2 className="mt-2 font-display text-[28px] leading-tight">{focus.title}</h2>
+      <h2 className="mt-2 font-display text-[28px] leading-tight">
+        <TextMorph animateWidth={false}>{focus.title}</TextMorph>
+      </h2>
       <p className="mt-1 text-[14px] text-muted-foreground tabular-nums">
-        {category} · planned {planned(focus)}
-        {current?.actualStartAt ? ` · started ${formatClock(current.actualStartAt, tz)}` : ""}
+        <TextMorph animateWidth={false}>
+          {`${category} · planned ${planned(focus)}${current?.actualStartAt ? ` · started ${formatClock(current.actualStartAt, tz)}` : ""}`}
+        </TextMorph>
       </p>
 
       {current && <LiveTimer activity={current} className="mt-4 block text-[40px] leading-none" />}
@@ -99,7 +106,7 @@ export function NowCard({ current, next, nextIsLate, following, summary, isToday
                 Pause
               </Button>
             )}
-            <Button variant="primary" className={BTN} icon={<Check aria-hidden className="size-4" />} onClick={() => void ops.complete(current)}>
+            <Button variant="primary" className={`${BTN} motion-fade`} icon={<Check aria-hidden className="size-4" />} onClick={() => void ops.complete(current)}>
               Complete
             </Button>
           </>

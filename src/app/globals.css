@@ -217,3 +217,135 @@
 @utility tabular {
   font-variant-numeric: tabular-nums;
 }
+/* Motion (docs/04): short, purposeful, and off under prefers-reduced-motion. */
+@keyframes pulse-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes pulse-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* A block that rises in. `--i` (0-5) staggers siblings by 30ms for list first paint. */
+@utility motion-rise {
+  animation: pulse-rise 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation-delay: calc(min(var(--i, 0), 5) * 30ms);
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+/* Content that replaces a skeleton: a plain fade, so nothing pops and nothing shifts. */
+@utility motion-fade {
+  animation: pulse-fade 200ms ease-out both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes pulse-draw {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+/* A check that draws itself (the stroke is ~23 units long). Wrap the icon in this. */
+@utility motion-draw {
+  & svg path {
+    stroke-dasharray: 24;
+    animation: pulse-draw 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    & svg path {
+      animation: none;
+    }
+  }
+}
+
+@keyframes pulse-settle {
+  from {
+    background-color: color-mix(in oklab, var(--accent) 80%, transparent);
+  }
+  to {
+    background-color: transparent;
+  }
+}
+
+/* A row whose status just changed: a soft highlight that settles away. */
+@utility motion-settle {
+  animation: pulse-settle 700ms ease-out both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+
+@keyframes pulse-collapse {
+  from {
+    grid-template-rows: 1fr;
+    opacity: 1;
+  }
+  to {
+    grid-template-rows: 0fr;
+    opacity: 0;
+  }
+}
+
+/* A row folding away: height eases to zero. The child must be `min-h-0 overflow-hidden`. */
+@utility motion-collapse {
+  display: grid;
+  animation: pulse-collapse 260ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    display: none;
+  }
+}
+
+@keyframes pulse-slide-next {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes pulse-slide-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* A step arriving from the side you are travelling towards. */
+@utility motion-slide-next {
+  animation: pulse-slide-next 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}
+@utility motion-slide-prev {
+  animation: pulse-slide-prev 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+  }
+}

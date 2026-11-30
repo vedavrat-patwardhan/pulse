@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
+import { Logo } from "@/components/pulse/logo";
 import { safeNextPath } from "@/lib/safe-redirect";
 import { LoginForm } from "./login-form";
 
@@ -16,13 +17,18 @@ async function LoginFormFromParams({ searchParams }: { searchParams: SearchParam
 
 export default function LoginPage({ searchParams }: { searchParams: SearchParams }) {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-sm flex-col justify-center px-4 py-12">
-      <header className="mb-8 text-center">
-        <h1 className="text-2xl font-semibold tracking-[0.3em] text-foreground">PULSE</h1>
-        <p className="mt-2 text-sm text-muted-foreground">Your health. Your rhythm.</p>
+    // Top-anchored (not centred) so switching to the taller sign-up form grows downward without moving the logo.
+    <main className="mx-auto flex min-h-dvh w-full max-w-sm flex-col px-4 pb-12 pt-[max(3rem,12dvh)]">
+      <header className="motion-rise mb-8 flex flex-col items-center text-center">
+        <h1>
+          <Logo size="lg" />
+        </h1>
+        <p className="mt-3 text-sm text-muted-foreground">Your health. Your rhythm.</p>
       </header>
       <Suspense fallback={<div className="h-80" aria-hidden />}>
-        <LoginFormFromParams searchParams={searchParams} />
+        <div className="motion-rise" style={{ "--i": 1 } as React.CSSProperties}>
+          <LoginFormFromParams searchParams={searchParams} />
+        </div>
       </Suspense>
     </main>
   );

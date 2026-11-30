@@ -7,23 +7,25 @@ import { RoutinesList } from "@/components/pulse/plan/routines-list";
 import { getAppCtx } from "@/lib/get-ctx";
 import { listTemplates, parseRecurrence } from "@/modules/routine";
 
-export const metadata: Metadata = { title: "Routines" };
+export const metadata: Metadata = { title: "Routines", robots: { index: false, follow: false } };
 
 async function RoutinesContent() {
   const ctx = await getAppCtx();
   const templates = await listTemplates(ctx);
   return (
-    <RoutinesList
-      templates={templates.map((t) => ({
-        id: t.id,
-        name: t.name,
-        summary: recurrenceSummary(parseRecurrence(t.recurrence)),
-        itemCount: t.items.length,
-        active: t.active,
-        priority: t.priority,
-        version: t.version,
-      }))}
-    />
+    <div className="motion-fade">
+      <RoutinesList
+        templates={templates.map((t) => ({
+          id: t.id,
+          name: t.name,
+          summary: recurrenceSummary(parseRecurrence(t.recurrence)),
+          itemCount: t.items.length,
+          active: t.active,
+          priority: t.priority,
+          version: t.version,
+        }))}
+      />
+    </div>
   );
 }
 

@@ -12,7 +12,7 @@ import { todayIn } from "@/lib/time";
 import { getDay, getWeek } from "@/modules/day";
 import { summarizeDay } from "@/modules/day/domain/summary";
 
-export const metadata: Metadata = { title: "Today" };
+export const metadata: Metadata = { title: "Today", robots: { index: false, follow: false } };
 
 type SearchParams = Promise<{ date?: string | string[] }>;
 
@@ -21,6 +21,8 @@ async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const ctx = await getAppCtx();
   const today = todayIn(ctx.tz);
+  // Request time, passed down so the greeting is right on the very first paint.
+  const serverNow = new Date().getTime();
   const requested = Array.isArray(params.date) ? params.date[0] : params.date;
   const date = isLocalDate(requested) ? requested : today;
   const weekStart = weekStartOf(date);
@@ -30,9 +32,9 @@ async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
   const weekPct = week.map((d) => (d.plan ? summarizeDay(d.activities, 0).completionPct : null));
 
   return (
-    <div className="py-4 md:py-6">
+    <div className="motion-fade py-4 md:py-6">
       {date === today ? (
-        <TodayHeader />
+        <TodayHeader tz={ctx.tz} serverNow={serverNow} />
       ) : (
         <PageHeader title={longDateLabel(date)} description={date < today ? "A past day" : "An upcoming day"} />
       )}

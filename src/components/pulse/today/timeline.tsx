@@ -1,12 +1,13 @@
 "use client";
 
 import { Clock, RotateCcw, SkipForward } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/badge";
 import { Collapsible } from "@/components/collapsible";
 import { SwipeActions, type SwipeAction } from "@/components/swipe-actions";
 import { formatMinute } from "@/lib/time";
 import { StatusLabel } from "../activity/status-label";
+import { useChanged } from "../activity/use-changed";
 import type { ActivityOps } from "../activity/use-activity-ops";
 import { CATEGORY_LABEL, type Category } from "../category-meta";
 import {
@@ -35,7 +36,7 @@ function RowBody({ activity: a, date, tz, onOpen }: Omit<RowProps, "ops">) {
     >
       <span className="w-12 shrink-0 pt-0.5 text-[13px] text-muted-foreground tabular-nums">{formatMinute(a.plannedStartMinute)}</span>
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-[15px] ${a.status === "skipped" ? "text-muted-foreground line-through" : "text-foreground"}`}>
+        <span className={`block truncate text-[15px] transition-colors duration-200 motion-reduce:transition-none ${a.status === "skipped" ? "text-muted-foreground line-through" : "text-foreground"}`}>
           {a.title}
         </span>
         <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted-foreground tabular-nums">
@@ -117,6 +118,31 @@ function WorkBand({ activity: a, onOpen }: { activity: ActivityView; onOpen: (id
   );
 }
 
+/** One timeline entry. Rises in on first paint (staggered for the first six); a status change settles with a soft highlight. */
+function Item({ activity: a, index, date, tz, ops, onOpen }: RowProps & { index: number }) {
+  const changed = useChanged(a.status);
+  return (
+    <li className="motion-rise relative" style={{ "--i": index } as React.CSSProperties}>
+      {isBackground(a) ? <WorkBand activity={a} onOpen={onOpen} /> : <Row activity={a} date={date} tz={tz} ops={ops} onOpen={onOpen} />}
+      {changed && <span key={a.status} aria-hidden className="motion-settle pointer-events-none absolute inset-0" />}
+    </li>
+  );
+}
+
+/** A row that has just moved into the collapsed "completed" group: its height eases to zero, then it is gone. */
+function Leaving({ activity: a }: { activity: ActivityView }) {
+  return (
+    <li aria-hidden className="motion-collapse">
+      <div className="min-h-0 overflow-hidden">
+        <div className="flex min-h-11 items-start gap-3 px-4 py-3 text-[15px] text-muted-foreground">
+          <span className="w-12 shrink-0 text-[13px] tabular-nums">{formatMinute(a.plannedStartMinute)}</span>
+          <span className="truncate">{a.title}</span>
+        </div>
+      </div>
+    </li>
+  );
+}
+
 export function Timeline({
   activities,
   date,
@@ -133,14 +159,23 @@ export function Timeline({
   const { visible, hidden } = useMemo(() => collapseFinished(sortActivities(activities)), [activities]);
   const hiddenNoun = hidden.every((a) => a.status === "completed") ? "completed" : "finished";
 
-  const render = (a: ActivityView) => (
-    <li key={a.id}>
-      {isBackground(a) ? (
-        <WorkBand activity={a} onOpen={onOpen} />
-      ) : (
-        <Row activity={a} date={date} tz={tz} ops={ops} onOpen={onOpen} />
-      )}
-    </li>
+  // Rows that newly join the collapsed group are kept for one more beat and folded away,
+  // instead of vanishing from under the user's finger.
+  const [seenHidden, setSeenHidden] = useState(() => new Set(hidden.map((a) => a.id)));
+  const [leaving, setLeaving] = useState<ActivityView[]>([]);
+  const fresh = hidden.filter((a) => !seenHidden.has(a.id));
+  if (fresh.length > 0) {
+    setSeenHidden(new Set(hidden.map((a) => a.id)));
+    setLeaving((l) => [...l, ...fresh]);
+  }
+  useEffect(() => {
+    if (leaving.length === 0) return;
+    const timer = window.setTimeout(() => setLeaving([]), 300);
+    return () => window.clearTimeout(timer);
+  }, [leaving]);
+
+  const item = (a: ActivityView, index: number) => (
+    <Item key={a.id} activity={a} index={index} date={date} tz={tz} ops={ops} onOpen={onOpen} />
   );
 
   return (
@@ -148,11 +183,14 @@ export function Timeline({
       {hidden.length > 0 && (
         <li className="border-b border-border px-4">
           <Collapsible labels={{ closed: `Show ${hidden.length} ${hiddenNoun}`, open: `Hide ${hidden.length} ${hiddenNoun}` }} placement="top">
-            <ul className="-mx-4">{hidden.map(render)}</ul>
+            <ul className="-mx-4">{hidden.map((a) => item(a, 0))}</ul>
           </Collapsible>
         </li>
       )}
-      {visible.map(render)}
+      {leaving.map((a) => (
+        <Leaving key={`leaving-${a.id}`} activity={a} />
+      ))}
+      {visible.map((a, i) => item(a, i))}
     </ul>
   );
 }

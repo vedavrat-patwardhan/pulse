@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { Trash2 } from "lucide-react";
+import { Check, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import {
   deleteRoutineItemAction,
@@ -15,6 +15,7 @@ import { Select } from "@/components/select";
 import { SortableList } from "@/components/sortable-list";
 import { StepperInput } from "@/components/stepper-input";
 import { Switch } from "@/components/switch";
+import { TextMorph } from "@/components/text-morph";
 import { TimePicker } from "@/components/time-picker";
 import { toast } from "@/components/toast-stack";
 import type { Category } from "@/components/pulse/category-meta";
@@ -263,12 +264,22 @@ export function TemplateEditor({ template, weekStartsOn }: { template: EditorTem
 }
 
 function SaveIndicator({ state }: { state: SaveState }) {
+  const text =
+    state.status === "saving"
+      ? "Saving…"
+      : state.status === "saved"
+        ? "Saved"
+        : state.status === "error"
+          ? `${state.message ?? "Couldn't save."} Your last change was undone.`
+          : "Changes save as you make them.";
   return (
-    <p role="status" aria-live="polite" className={`pt-2 text-sm ${state.status === "error" ? "text-destructive" : "text-muted-foreground"}`}>
-      {state.status === "saving" && "Saving…"}
-      {state.status === "saved" && "Saved"}
-      {state.status === "idle" && "Changes save as you make them."}
-      {state.status === "error" && `${state.message ?? "Couldn't save."} Your last change was undone.`}
+    <p role="status" aria-live="polite" className={`flex items-center gap-1.5 pt-2 text-sm ${state.status === "error" ? "text-destructive" : "text-muted-foreground"}`}>
+      {state.status === "saved" && (
+        <span aria-hidden className="motion-draw inline-flex text-success">
+          <Check className="size-3.5" />
+        </span>
+      )}
+      <TextMorph animateWidth={false}>{text}</TextMorph>
     </p>
   );
 }

@@ -11,7 +11,7 @@ import { getAppCtx } from "@/lib/get-ctx";
 import { getTemplate, parseRecurrence } from "@/modules/routine";
 import { getWeekStartsOn } from "../../data";
 
-export const metadata: Metadata = { title: "Edit routine" };
+export const metadata: Metadata = { title: "Edit routine", robots: { index: false, follow: false } };
 
 type Params = Promise<{ id: string }>;
 
@@ -43,7 +43,11 @@ async function EditorContent({ params }: { params: Params }) {
       isOptional: i.isOptional,
     })),
   };
-  return <TemplateEditor template={editable} weekStartsOn={weekStartsOn} />;
+  return (
+    <div className="motion-fade">
+      <TemplateEditor template={editable} weekStartsOn={weekStartsOn} />
+    </div>
+  );
 }
 
 export default function RoutineEditorPage({ params }: { params: Params }) {

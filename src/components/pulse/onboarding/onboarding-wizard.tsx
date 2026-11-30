@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { FormProvider, useForm, type FieldErrors, type Path, type Resolver } from "react-hook-form";
 import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
+import { TextMorph } from "@/components/text-morph";
 import { completeOnboardingAction } from "@/app/onboarding/actions";
 import { AboutStep } from "./step-about";
 import { BodyStep } from "./step-body";
@@ -73,6 +74,8 @@ export function OnboardingWizard({ userId, initial }: { userId: string; initial:
   const router = useRouter();
   const form = useForm<FormValues>({ defaultValues: initial, resolver, mode: "onSubmit", shouldFocusError: false });
   const [step, setStep] = React.useState(0);
+  // Which way the last move went, so the next step slides in from that side (1 forward, -1 back).
+  const [dir, setDir] = React.useState<1 | -1>(1);
   const [notice, setNotice] = React.useState<string | null>(null);
   const [saveError, setSaveError] = React.useState<string | null>(null);
   const [submitting, setSubmitting] = React.useState(false);
@@ -122,6 +125,7 @@ export function OnboardingWizard({ userId, initial }: { userId: string; initial:
     moved.current = true;
     setNotice(null);
     setSaveError(null);
+    setDir(next >= step ? 1 : -1);
     setStep(next);
   };
 
@@ -189,19 +193,21 @@ export function OnboardingWizard({ userId, initial }: { userId: string; initial:
       >
         <header className="mb-6">
           <p className="text-[13px] text-muted-foreground" aria-live="polite">
-            {review ? "Review" : `Step ${step + 1} of ${STEP_IDS.length}`} · {meta.label}
+            {review ? "Review" : `Step ${step + 1} of ${STEP_IDS.length}`} · <TextMorph animateWidth={false}>{meta.label}</TextMorph>
           </p>
           <div className="mt-2 flex gap-1" aria-hidden="true">
             {Array.from({ length: STEP_IDS.length + 1 }, (_, i) => (
-              <span key={i} className={`h-1 flex-1 rounded-full ${i <= step ? "bg-primary" : "bg-muted"}`} />
+              <span key={i} className={`h-1 flex-1 rounded-full transition-colors duration-300 motion-reduce:transition-none ${i <= step ? "bg-primary" : "bg-muted"}`} />
             ))}
           </div>
           <h2 id="onboarding-step-title" ref={headingRef} tabIndex={-1} className="mt-5 font-display text-[28px] leading-tight text-foreground outline-none">
-            {meta.title}
+            <TextMorph animateWidth={false}>{meta.title}</TextMorph>
           </h2>
         </header>
 
-        <div className="pb-8">{StepBody ? <StepBody /> : <ReviewStep onEdit={goTo} />}</div>
+        <div key={step} className={`pb-8 ${dir > 0 ? "motion-slide-next" : "motion-slide-prev"}`}>
+          {StepBody ? <StepBody /> : <ReviewStep onEdit={goTo} />}
+        </div>
 
         {(notice || saveError) && (
           <div role="alert" className="pb-4">

@@ -6,9 +6,11 @@ import { Alert } from "@/components/alert";
 import { Button } from "@/components/button";
 import { EmptyState } from "@/components/empty-state";
 import { instantToLocalMinute } from "@/lib/time";
+import { pickDriftPrompt } from "@/modules/day/domain/overdue";
 import { detectDrift } from "@/modules/day/domain/shift";
 import { summarizeDay } from "@/modules/day/domain/summary";
 import { ActivitySheet } from "../activity/activity-sheet";
+import { CatchUpSheet } from "../activity/catch-up-sheet";
 import { ShiftDialog } from "../activity/shift-dialog";
 import { useActivityOps } from "../activity/use-activity-ops";
 import { useNow } from "../use-now";
@@ -18,8 +20,6 @@ import { NowCard } from "./now-card";
 import { QuickLog } from "./quick-log";
 import { TodayNumbers } from "./today-numbers";
 import { Timeline } from "./timeline";
-
-const DRIFT_THRESHOLD = 10;
 
 type Props = {
   date: string;
@@ -41,10 +41,16 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
   const [selected, setSelected] = useState<{ id: string | null; open: boolean }>({ id: null, open: false });
   const [adding, setAdding] = useState(false);
   const [shift, setShift] = useState({ open: false, key: 0 });
+  // The list is captured when Review is pressed, so the sheet does not empty out while it closes after applying.
+  const [catchUp, setCatchUp] = useState<{ open: boolean; items: ActivityView[] }>({ open: false, items: [] });
 
   const sorted = useMemo(() => sortActivities(activities), [activities]);
   const summary = useMemo(() => summarizeDay(sorted, nowMinute), [sorted, nowMinute]);
   const drift = isToday ? detectDrift({ activities: sorted, nowMinute }) : 0;
+  const overdue = isToday ? summary.overdue : [];
+  const prompt = pickDriftPrompt({ drift, overdueCount: overdue.length });
+  // Optional activities are not counted as owed, so they do not count as "countable" for the ring either.
+  const countable = sorted.length - summary.skipped - sorted.filter((a) => a.isOptional && a.status === "upcoming").length;
 
   const focus = summary.current ?? summary.next ?? (isToday ? (summary.overdue[0] ?? null) : null);
   const nextForQuick = summary.next ?? (isToday ? (summary.overdue[0] ?? null) : null);
@@ -57,6 +63,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
   const open = (id: string) => setSelected({ id, open: true });
   const selectedActivity = activities.find((a) => a.id === selected.id) ?? null;
   const openShift = () => setShift((s) => ({ open: true, key: s.key + 1 }));
+  const openCatchUp = () => setCatchUp({ open: true, items: overdue });
 
   const toolbar = (
     <>
@@ -88,7 +95,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
   }
 
   return (
-    <>
+    <div className="motion-fade">
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-x-10">
         <div className="space-y-8 lg:col-start-1">
           <NowCard
@@ -102,7 +109,20 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
             ops={ops}
             onOpen={open}
           />
-          {drift > DRIFT_THRESHOLD && (
+          {prompt === "catch-up" && (
+            <Alert
+              tone="info"
+              title={`${overdue.length} earlier ${overdue.length === 1 ? "activity wasn't" : "activities weren't"} logged`}
+              action={
+                <Button variant="secondary" className="min-h-11" onClick={openCatchUp}>
+                  Review
+                </Button>
+              }
+            >
+              Mark what you did and skip the rest, so today reflects what really happened.
+            </Alert>
+          )}
+          {prompt === "shift" && (
             <Alert
               tone="warning"
               title={`You're ${drift} min behind.`}
@@ -119,7 +139,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
         </div>
 
         <aside className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-          <TodayNumbers date={date} today={today} weekStart={weekStart} weekPct={weekPct} summary={summary} />
+          <TodayNumbers date={date} today={today} weekStart={weekStart} weekPct={weekPct} summary={summary} countable={countable} />
         </aside>
 
         <section aria-label="Timeline" className="lg:col-start-1">
@@ -143,6 +163,13 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
         tz={tz}
         ops={ops}
       />
+      <CatchUpSheet
+        open={catchUp.open}
+        onOpenChange={(o) => setCatchUp((c) => ({ ...c, open: o }))}
+        date={date}
+        items={catchUp.items}
+        ops={ops}
+      />
       <ShiftDialog
         key={shift.key}
         open={shift.open}
@@ -152,6 +179,6 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
         activities={activities}
       />
       {toolbar}
-    </>
+    </div>
   );
 }

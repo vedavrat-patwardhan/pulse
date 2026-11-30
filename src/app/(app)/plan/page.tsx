@@ -10,7 +10,7 @@ import { getWeek } from "@/modules/day";
 import { listTemplates, parseRecurrence } from "@/modules/routine";
 import { getWeekStartsOn } from "./data";
 
-export const metadata: Metadata = { title: "Plan" };
+export const metadata: Metadata = { title: "Plan", robots: { index: false, follow: false } };
 
 type SearchParams = Promise<{ week?: string | string[] }>;
 
@@ -24,21 +24,23 @@ async function WeekContent({ searchParams }: { searchParams: SearchParams }) {
   const [days, templates] = await Promise.all([getWeek(ctx, weekStart), listTemplates(ctx)]);
 
   return (
-    <PlanWeek
-      tz={ctx.tz}
-      today={today}
-      weekStart={weekStart}
-      weekStartsOn={weekStartsOn}
-      days={days.map(toPlanDayView)}
-      templates={templates
-        .filter((t) => t.active)
-        .map((t) => ({
-          id: t.id,
-          name: t.name,
-          summary: recurrenceSummary(parseRecurrence(t.recurrence)),
-          itemCount: t.items.length,
-        }))}
-    />
+    <div className="motion-fade">
+      <PlanWeek
+        tz={ctx.tz}
+        today={today}
+        weekStart={weekStart}
+        weekStartsOn={weekStartsOn}
+        days={days.map(toPlanDayView)}
+        templates={templates
+          .filter((t) => t.active)
+          .map((t) => ({
+            id: t.id,
+            name: t.name,
+            summary: recurrenceSummary(parseRecurrence(t.recurrence)),
+            itemCount: t.items.length,
+          }))}
+      />
+    </div>
   );
 }
 

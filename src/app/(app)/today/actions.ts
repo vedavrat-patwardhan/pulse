@@ -11,6 +11,7 @@ import {
   pauseActivity,
   previewShift,
   reopenActivity,
+  resolveOverdue,
   rescheduleActivity,
   resumeActivity,
   skipActivity,
@@ -25,6 +26,7 @@ import {
   type DeleteActivityInput,
   type PreviewShiftInput,
   type RescheduleActivityInput,
+  type ResolveOverdueInput,
   type SkipActivityInput,
   type UndoShiftInput,
   type UpdateActivityInput,
@@ -78,4 +80,9 @@ export async function applyShiftAction(input: ApplyShiftInput) {
 }
 export async function undoShiftAction(input: UndoShiftInput) {
   return runAction(PATHS, (ctx) => undoShift(ctx, input));
+}
+
+// Catch-up: resolve several earlier activities (done / skipped) in one transaction.
+export async function resolveOverdueAction(input: ResolveOverdueInput) {
+  return runAction(PATHS, (ctx) => resolveOverdue(ctx, input));
 }

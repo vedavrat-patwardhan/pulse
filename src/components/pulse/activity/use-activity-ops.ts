@@ -11,6 +11,7 @@ import {
   pauseActivityAction,
   reopenActivityAction,
   rescheduleActivityTodayAction,
+  resolveOverdueAction,
   resumeActivityAction,
   skipActivityAction,
   startActivityAction,
@@ -18,6 +19,7 @@ import {
 } from "@/app/(app)/today/actions";
 import { toast } from "@/components/toast-stack";
 import type { ActionResult } from "@/lib/action-result";
+import type { OverdueAction } from "@/modules/day/domain/overdue";
 import type { AddActivityInput, CorrectActivityTimesInput, UpdateActivityInput } from "@/modules/day";
 import {
   reduceOptimistic,
@@ -43,6 +45,8 @@ export type ActivityOps = {
   update: (a: ActivityView, patch: ActivityPatch) => Promise<boolean>;
   remove: (a: ActivityView) => Promise<boolean>;
   add: (input: AddActivityInput) => Promise<boolean>;
+  /** Catch-up: mark earlier activities done or skipped in one transaction. */
+  resolveOverdue: (date: string, items: { activity: ActivityView; action: OverdueAction }[]) => Promise<boolean>;
 };
 
 /**
@@ -57,10 +61,10 @@ export function useActivityOps(activities: ActivityView[]): { activities: Activi
   );
 
   const run = useCallback(
-    <T,>(event: OptimisticEvent | null, call: () => Promise<ActionResult<T>>) =>
+    <T,>(event: OptimisticEvent | OptimisticEvent[] | null, call: () => Promise<ActionResult<T>>) =>
       new Promise<boolean>((resolve) => {
         startTransition(async () => {
-          if (event) applyOptimistic(event);
+          if (event) for (const e of Array.isArray(event) ? event : [event]) applyOptimistic(e);
           let ok = false;
           try {
             const res = await call();
@@ -106,6 +110,15 @@ export function useActivityOps(activities: ActivityView[]): { activities: Activi
       remove: (a) =>
         run({ id: a.id, action: { kind: "remove" } }, () => deleteActivityTodayAction(ref(a))),
       add: (input) => run(null, () => addActivityTodayAction(input)),
+      resolveOverdue: (date, items) =>
+        run(
+          items.map(({ activity, action }) => opt(activity, action === "done" ? { kind: "completeNow" } : { kind: "skip" })),
+          () =>
+            resolveOverdueAction({
+              localDate: date,
+              items: items.map(({ activity, action }) => ({ id: activity.id, baseVersion: activity.version, action })),
+            }),
+        ),
     };
   }, [pending, run]);
 

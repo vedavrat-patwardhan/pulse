@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { Logo } from "@/components/pulse/logo";
 
 export default function NotFound() {
   return (
     <main className="mx-auto flex min-h-dvh max-w-md flex-col items-start justify-center gap-4 px-4">
+      <Logo size="sm" className="mb-2" />
       <h1 className="font-display text-3xl">Page not found</h1>
       <p className="text-muted-foreground">That page does not exist, or it has moved.</p>
       <Link

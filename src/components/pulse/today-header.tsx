@@ -1,14 +1,19 @@
 "use client";
 
 import { PageHeader } from "@/components/page-header";
-import { greeting } from "./greeting";
+import { greetingIn } from "./greeting";
 import { useNow } from "./use-now";
 
-/** Time-of-day greeting and today's date, both in the user's local time. */
-export function TodayHeader() {
-  const now = useNow();
-  const date = now
-    ? new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(now).replace(",", "")
-    : undefined;
-  return <PageHeader title={now ? greeting(now) : "Today"} description={date} />;
+/**
+ * Time-of-day greeting and today's date in the user's timezone. The server renders the real
+ * greeting (from `serverNow`, the request time), so there is no "Today" placeholder to flash
+ * away; the client clock takes over after hydration and only changes the text when the hour
+ * band does.
+ */
+export function TodayHeader({ tz, serverNow }: { tz: string; serverNow: number }) {
+  const now = useNow() ?? new Date(serverNow);
+  const date = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: tz })
+    .format(now)
+    .replace(",", "");
+  return <PageHeader title={greetingIn(now, tz)} description={date} />;
 }

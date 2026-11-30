@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { authenticate, signUp, type AuthFormState } from "./actions";
 
 const inputClass =
-  "h-10 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive";
+  "h-11 w-full rounded-lg border border-input bg-card px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 aria-invalid:border-destructive";
 
 type Mode = "signin" | "signup";
 
@@ -86,7 +86,7 @@ function SignInForm({ next }: { next: string }) {
         {state.error && <p className="text-destructive">{state.error}</p>}
       </div>
 
-      <Button type="submit" size="lg" className="h-10 w-full" disabled={pending}>
+      <Button type="submit" size="lg" className="h-11 w-full" disabled={pending}>
         {pending ? "Signing in…" : "Sign in"}
       </Button>
     </form>
@@ -178,7 +178,7 @@ function SignUpForm() {
         {state.notice && <p className="text-muted-foreground">{state.notice}</p>}
       </div>
 
-      <Button type="submit" size="lg" className="h-10 w-full" disabled={pending}>
+      <Button type="submit" size="lg" className="h-11 w-full" disabled={pending}>
         {pending ? "Creating account…" : "Create account"}
       </Button>
     </form>

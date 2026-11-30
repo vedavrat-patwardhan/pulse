@@ -9,6 +9,7 @@ import { Toaster } from "@/components/toast-stack";
 import { BottomTabs } from "./bottom-tabs";
 import { ConnectionStatus } from "./connection-status";
 import { LocalDate } from "./local-date";
+import { Logo } from "./logo";
 import { ME_NAV, PRIMARY_NAV, activeNavId } from "./nav-items";
 
 const TABLET = "(max-width: 1023px)";
@@ -30,8 +31,8 @@ const FOOTER = [toItem(ME_NAV)];
 function Brand() {
   return (
     <div className="leading-tight">
-      <span className="font-display text-xl font-medium tracking-wide text-foreground">PULSE</span>
-      <span className="block text-[11px] text-muted-foreground">Your health. Your rhythm.</span>
+      <Logo size="sm" />
+      <span className="mt-1 block text-[11px] text-muted-foreground">Your health. Your rhythm.</span>
     </div>
   );
 }
@@ -69,8 +70,11 @@ export function AppShell({ email, children }: { email: string | null; children: 
         Skip to content
       </a>
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-border px-4 md:hidden">
-        <LocalDate className="font-display text-lg tabular" />
-        <div className="flex items-center gap-3">
+        <Link href="/today" aria-label="PULSE, Today" className="rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <Logo size="sm" />
+        </Link>
+        <div className="flex items-center gap-2">
+          <LocalDate className="text-[13px] text-muted-foreground tabular" />
           <ConnectionStatus />
           <Link
             href="/me"
@@ -89,7 +93,10 @@ export function AppShell({ email, children }: { email: string | null; children: 
         tabIndex={-1}
         className="min-h-0 flex-1 overflow-y-auto pb-[calc(3.5rem+env(safe-area-inset-bottom)+1rem)] outline-none md:pb-8"
       >
-        <div className="mx-auto w-full max-w-[1200px] px-4 md:px-6">{children}</div>
+        {/* Keyed by route so each page rises in; a loading skeleton and its content share one key, so they swap in place. */}
+        <div key={pathname} className="motion-rise mx-auto w-full max-w-[1200px] px-4 md:px-6">
+          {children}
+        </div>
       </main>
       <BottomTabs />
       {/* Single toast host for the whole app; top-center keeps it clear of the mobile tab bar. */}

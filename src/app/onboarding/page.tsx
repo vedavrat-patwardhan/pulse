@@ -6,7 +6,7 @@ import { getCtx } from "@/lib/get-ctx";
 import { getOnboardingState } from "@/modules/onboarding";
 import Loading from "./loading";
 
-export const metadata: Metadata = { title: "Set up" };
+export const metadata: Metadata = { title: "Set up", robots: { index: false, follow: false } };
 
 // User data is read inside <Suspense> so the layout shell streams immediately.
 async function OnboardingContent() {

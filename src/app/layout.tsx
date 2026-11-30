@@ -15,12 +15,33 @@ const newsreader = Newsreader({
   display: "swap",
 });
 
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://pulse-vp.netlify.app";
+const TITLE = "PULSE — Your health. Your rhythm.";
+const DESCRIPTION =
+  "PULSE is a personal health and performance OS: plan, track and understand your training, nutrition, sleep and recovery in one calm daily rhythm.";
+
 export const metadata: Metadata = {
-  title: { template: "%s · PULSE", default: "PULSE" },
-  description: "Your health. Your rhythm.",
+  metadataBase: new URL(APP_URL),
+  title: { template: "%s · PULSE", default: TITLE },
+  description: DESCRIPTION,
   applicationName: "PULSE",
+  keywords: ["health", "fitness", "training", "nutrition", "sleep", "recovery", "habits", "daily planner", "performance"],
+  authors: [{ name: "PULSE" }],
+  creator: "PULSE",
+  category: "health",
+  // Icons come from the file conventions: icon.svg, favicon.ico and apple-icon.png.
   appleWebApp: { capable: true, title: "PULSE", statusBarStyle: "default" },
-  icons: { apple: "/apple-touch-icon.png" },
+  formatDetection: { telephone: false },
+  openGraph: {
+    type: "website",
+    siteName: "PULSE",
+    locale: "en_IN",
+    url: "/",
+    title: TITLE,
+    description: DESCRIPTION,
+  },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
+  robots: { index: true, follow: true },
 };
 
 export const viewport: Viewport = {

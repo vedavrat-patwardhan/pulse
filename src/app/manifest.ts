@@ -5,7 +5,8 @@ export default function manifest(): MetadataRoute.Manifest {
     id: "/",
     name: "PULSE",
     short_name: "PULSE",
-    description: "Your health. Your rhythm.",
+    description:
+      "Your health. Your rhythm. Plan, track and understand training, nutrition, sleep and recovery.",
     start_url: "/today",
     scope: "/",
     display: "standalone",

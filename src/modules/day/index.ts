@@ -21,7 +21,17 @@ export {
   type WeekActivity,
   type WeekDay,
 } from "./application/plan";
+export { resolveOverdue } from "./application/resolve-overdue";
 export { applyShift, previewShift, undoShift } from "./application/shift";
+export {
+  CATCH_UP_OVERDUE_COUNT,
+  SHIFT_MAX_DRIFT_MIN,
+  SHIFT_MIN_DRIFT_MIN,
+  pickDriftPrompt,
+  resolveOverdueTransition,
+  type DriftPrompt,
+  type OverdueAction,
+} from "./domain/overdue";
 export { defaultShiftAnchor, detectDrift, planShift } from "./domain/shift";
 export type { ShiftActivity, ShiftMove, ShiftPlan, ShiftUnfit } from "./domain/shift";
 export {
