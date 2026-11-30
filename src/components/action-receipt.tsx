@@ -162,7 +162,7 @@ function Line({
   if (mode && mode !== lastMode) setLastMode(mode);
   const shown = mode ?? lastMode;
   const actionable = mode === "undo" || mode === "retry";
-  const label = { undo: "Undo", undoing: "Undoing", undone: "Undone", retry: "Retry" };
+  const label: Record<string, string> = { undo: "Undo", undoing: "Undoing", undone: "Undone", retry: "Retry" };
   const layer = "absolute inset-0 flex items-center justify-center";
 
   return (

@@ -19,11 +19,12 @@ export const EXPORT_MODULES = [
   "assessments",
   "settings",
   "summaries",
+  "tempo",
 ] as const;
 export type ExportModule = (typeof EXPORT_MODULES)[number];
 
 export const MODULE_LABELS: Record<ExportModule, { label: string; description: string }> = {
-  plan: { label: "Daily plans", description: "Daily plans, planned and actual activities, and their event history." },
+  plan: { label: "Daily plans", description: "Daily plans, planned and actual activities, their event history and your vacations." },
   routines: { label: "Routines", description: "Routine templates and their items." },
   training: {
     label: "Training",
@@ -44,6 +45,10 @@ export const MODULE_LABELS: Record<ExportModule, { label: string; description: s
   assessments: { label: "Assessments", description: "Fitness assessments, their results and schedule." },
   settings: { label: "Settings and targets", description: "Your profile, settings, and the history of your targets." },
   summaries: { label: "Daily summaries", description: "The derived per-day totals that power Insights and reports." },
+  tempo: {
+    label: "Tempo chats",
+    description: "Your recent conversations with Tempo (the text you saw, with times) and the changes Tempo made for you. Chats are kept for 7 days.",
+  },
 };
 
 /** How a date range narrows a table. */
@@ -75,6 +80,8 @@ export type ExportTable = {
   orderBy?: Record<string, "asc">[];
   /** The column that holds the owner. `id` for the profile row itself. Defaults to `userId`. */
   userKey?: "userId" | "id";
+  /** Stored columns left out of the export (on top of the owner and soft-delete marker). */
+  omit?: readonly string[];
 };
 
 const date = (field: string): RangeSpec => ({ kind: "date", field });
@@ -91,6 +98,7 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
   { name: "daily_plans", module: "plan", model: "DailyPlan", range: date("localDate"), localDate: col("localDate") },
   { name: "planned_activities", module: "plan", model: "PlannedActivity", range: via("dailyPlan", date("localDate")), localDate: null },
   { name: "activity_events", module: "plan", model: "ActivityEvent", range: instant("at"), localDate: at("at") },
+  { name: "vacations", module: "plan", model: "Vacation", range: date("startDate"), localDate: col("startDate"), orderBy: [{ startDate: "asc" }] },
   // routines
   { name: "routine_templates", module: "routines", model: "RoutineTemplate", range: none, localDate: null },
   { name: "routine_items", module: "routines", model: "RoutineItem", range: none, localDate: null },
@@ -155,6 +163,17 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
     localDate: col("localDate"),
     orderBy: [{ localDate: "asc" }],
   },
+  // tempo: what the user saw, not the raw API content blocks (`content`), undo payloads or file ids
+  { name: "tempo_conversations", module: "tempo", model: "AssistantConversation", range: instant("lastMessageAt"), localDate: at("lastMessageAt") },
+  {
+    name: "tempo_messages",
+    module: "tempo",
+    model: "AssistantMessage",
+    range: instant("createdAt"),
+    localDate: at("createdAt"),
+    omit: ["content", "inputTokens", "outputTokens"],
+  },
+  { name: "tempo_actions", module: "tempo", model: "AssistantAction", range: instant("createdAt"), localDate: at("createdAt"), omit: ["undo"] },
 ];
 
 export function tablesOf(module: ExportModule): ExportTable[] {
@@ -189,4 +208,6 @@ export const EXCLUDED_MODELS = [
   "PushSubscription",
   "ApiToken",
   "ApiAccessLog",
+  // Meal photos sent to Tempo: transient copies on Anthropic's side, purged with the conversation.
+  "AssistantFile",
 ] as const;

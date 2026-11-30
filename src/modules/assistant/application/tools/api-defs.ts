@@ -1,0 +1,23 @@
+import { z } from "zod";
+import { transformJSONSchema } from "@anthropic-ai/sdk/lib/transform-json-schema";
+import type { BetaTool } from "@anthropic-ai/sdk/resources/beta/messages/messages";
+import { TOOLS } from "./registry";
+
+/**
+ * Tool definitions sent to the API. Deterministic (fixed order, derived once) because they are part of the
+ * cached prefix. `strict: true` guarantees schema-valid inputs (constraints strict mode can't express are moved
+ * into descriptions by the SDK's transform and enforced by our own Zod validation). `eager_input_streaming`
+ * streams inputs as they are generated, which turns off server-side validation, so every call is re-validated.
+ */
+function build(): BetaTool[] {
+  return TOOLS.map((t) => ({
+    name: t.name,
+    description: t.description,
+    strict: true,
+    eager_input_streaming: true,
+    input_schema: transformJSONSchema(z.toJSONSchema(t.schema, { reused: "inline" }) as never) as BetaTool["input_schema"],
+  }));
+}
+
+let cached: BetaTool[] | undefined;
+export const apiTools = (): BetaTool[] => (cached ??= build());

@@ -24,7 +24,7 @@ export type ExportColumn = { field: string; key: string };
 
 /** Output columns of a table: its stored columns (minus omitted ones), then `local_date` when it is not already one. */
 export function columnsOf(table: ExportTable, fields: readonly string[]): ExportColumn[] {
-  const cols = fields.filter((f) => !OMITTED_FIELDS.has(f)).map((field) => ({ field, key: toSnake(field) }));
+  const cols = fields.filter((f) => !OMITTED_FIELDS.has(f) && !table.omit?.includes(f)).map((field) => ({ field, key: toSnake(field) }));
   const needsLocalDate = table.localDate && !(table.localDate.kind === "column" && table.localDate.field === "localDate");
   return needsLocalDate ? [...cols, { field: "local_date", key: "local_date" }] : cols;
 }

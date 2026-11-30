@@ -1,0 +1,184 @@
+"use client";
+
+import { useState } from "react";
+import { ActionReceipts, type Receipt } from "@/components/action-receipt";
+import { AttachmentChip } from "@/components/attachment-chip";
+import { ChatNotice } from "@/components/chat-notice";
+import { ChatScroll } from "@/components/chat-scroll";
+import { PromptComposer } from "@/components/prompt-composer";
+import { StreamingText } from "@/components/streaming-answer";
+import { ThinkingIndicator } from "@/components/thinking-indicator";
+import { ToolCall } from "@/components/tool-call";
+import { MAX_IMAGES, MAX_MESSAGE_CHARS, UNDO_WINDOW_MS } from "@/modules/assistant/domain/constants";
+import { prepareImage, type PreparedImage } from "./image-resize";
+import { TempoAvatar } from "./tempo-avatar";
+import { useTempoChat, type ChatItem } from "./use-tempo-chat";
+
+const SUGGESTIONS = ["Remove my 4 PM snack", "Log 2 rotis and aloo sabzi for lunch", "I'm on vacation next week", "How did I sleep this week?"];
+
+type Attachment = { id: string; name: string; status: "processing" | "ready" | "error"; image?: PreparedImage; error?: string };
+
+function EmptyState({ onPick }: { onPick: (text: string) => void }) {
+  return (
+    <div className="flex flex-col items-center gap-4 px-2 py-8 text-center">
+      <TempoAvatar size={56} />
+      <div>
+        <p className="text-[15px] font-semibold">Hi, I&apos;m Tempo</p>
+        <p className="mt-1 text-[13px] text-muted-foreground">I can adjust your routine, log meals and water, and plan a vacation. Just tell me.</p>
+      </div>
+      <ul className="flex w-full flex-col gap-2">
+        {SUGGESTIONS.map((s) => (
+          <li key={s}>
+            <button
+              type="button"
+              onClick={() => onPick(s)}
+              className="min-h-11 w-full rounded-full border border-border px-4 text-left text-[13.5px] text-foreground outline-none transition-colors hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              {s}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function Receipts({ items, onUndo }: { items: Extract<ChatItem, { kind: "receipt" }>[]; onUndo: (id: string) => Promise<void> }) {
+  const actions: Receipt[] = items.map((r) => ({
+    id: r.id,
+    title: r.summary,
+    status: r.state === "undoing" ? "done" : r.state,
+    error: r.error,
+    undoUntil: r.state === "done" && r.undoUntil ? r.undoUntil : undefined,
+  }));
+  return <ActionReceipts actions={actions} onUndo={onUndo} undoWindow={UNDO_WINDOW_MS} />;
+}
+
+/** The chat itself: transcript, composer and notices. Shared by the floating sheet and the /tempo page. */
+export function TempoPanel({ active = true, className = "" }: { active?: boolean; className?: string }) {
+  const chat = useTempoChat(active);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const busy = chat.status === "submitted" || chat.status === "streaming";
+
+  const addFiles = (files: File[]) => {
+    const room = MAX_IMAGES - attachments.length;
+    for (const file of files.filter((f) => f.type.startsWith("image/")).slice(0, Math.max(0, room))) {
+      const id = `${file.name}-${file.size}-${Math.random().toString(36).slice(2)}`;
+      setAttachments((a) => [...a, { id, name: file.name, status: "processing" }]);
+      prepareImage(file)
+        .then((image) => setAttachments((a) => a.map((x) => (x.id === id ? { ...x, status: "ready", image } : x))))
+        .catch(() => setAttachments((a) => a.map((x) => (x.id === id ? { ...x, status: "error", error: "Couldn't read this photo" } : x))));
+    }
+  };
+  const remove = (id: string) =>
+    setAttachments((a) => {
+      const gone = a.find((x) => x.id === id);
+      if (gone?.image) URL.revokeObjectURL(gone.image.previewUrl);
+      return a.filter((x) => x.id !== id);
+    });
+
+  const ready = attachments.filter((a) => a.status === "ready" && a.image);
+  const submit = (text: string) => {
+    const images = ready.map((a) => ({ mediaType: a.image!.mediaType, dataBase64: a.image!.dataBase64, previewUrl: a.image!.previewUrl }));
+    setAttachments((a) => a.filter((x) => x.status === "processing"));
+    void chat.send(text, images);
+  };
+
+  const last = chat.items[chat.items.length - 1];
+  const streamingText = last?.kind === "assistant" && last.state === "streaming" && last.text.length > 0;
+  const blocked = chat.notice?.kind === "unconfigured" || chat.notice?.kind === "rate-limit";
+
+  // Group consecutive receipts so three or more fold into "N actions · Undo all".
+  type ReceiptItem = Extract<ChatItem, { kind: "receipt" }>;
+  type Row = Exclude<ChatItem, ReceiptItem> | { kind: "receipts"; id: string; items: ReceiptItem[] };
+  const rows: Row[] = [];
+  for (const item of chat.items) {
+    const prev = rows[rows.length - 1];
+    if (item.kind === "receipt" && prev?.kind === "receipts") prev.items.push(item);
+    else if (item.kind === "receipt") rows.push({ kind: "receipts", id: `r-${item.id}`, items: [item] });
+    else rows.push(item);
+  }
+
+  return (
+    <div className={`flex h-full min-h-0 flex-col ${className}`}>
+      <div role="status" aria-live="polite" className="sr-only">
+        {chat.announce}
+      </div>
+      <ChatScroll className="min-h-0 flex-1" streaming={busy} followKey={chat.items.length} contentClassName="flex flex-col gap-3 py-2">
+        {chat.items.length === 0 && !chat.loading && <EmptyState onPick={(t) => void chat.send(t)} />}
+        {rows.map((row) => {
+          if (row.kind === "user")
+            return (
+              <div key={row.id} className="flex flex-col items-end gap-1.5">
+                {row.previews && row.previews.length > 0 && (
+                  <div className="flex gap-1.5">
+                    {row.previews.map((src) => (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img key={src} src={src} alt="Your photo" className="size-16 rounded-xl object-cover" />
+                    ))}
+                  </div>
+                )}
+                {row.previews === undefined && row.images > 0 && <span className="text-[12px] text-muted-foreground">{row.images === 1 ? "Photo attached" : `${row.images} photos attached`}</span>}
+                {row.text && <p className="max-w-[85%] whitespace-pre-wrap rounded-2xl bg-muted px-3.5 py-2 text-[13.5px]">{row.text}</p>}
+              </div>
+            );
+          if (row.kind === "assistant")
+            return (
+              <div key={row.id} className="flex gap-2.5">
+                <TempoAvatar size={24} thinking={row.state === "streaming" && row.text.length === 0} className="mt-0.5" />
+                <StreamingText className="min-w-0 flex-1" content={[row.text]} status={row.state === "streaming" ? "streaming" : row.state} onRetry={chat.retry} />
+              </div>
+            );
+          if (row.kind === "tool")
+            return (
+              <ToolCall
+                key={row.id}
+                name={row.name}
+                title={row.label}
+                status={row.state === "running" ? "running" : row.state === "done" ? "done" : "error"}
+                errorText={row.state === "error" ? row.summary : undefined}
+                renderOutput={() => <p className="text-[12.5px] text-muted-foreground">{row.summary}</p>}
+                output={row.state === "done" ? row.summary : undefined}
+              />
+            );
+          return <Receipts key={row.id} items={row.items} onUndo={chat.undo} />;
+        })}
+        {busy && !streamingText && <ThinkingIndicator variant="dots" label="Thinking" />}
+        {chat.notice?.kind === "error" && <ChatNotice kind="error" description={chat.notice.description} onRetry={chat.retry} retrying={busy} />}
+        {chat.notice?.kind === "rate-limit" && <ChatNotice kind="rate-limit" description={chat.notice.description} resetAt={chat.notice.resetAt} onReset={chat.dismissNotice} />}
+        {chat.notice?.kind === "unconfigured" && <ChatNotice kind="error" title="Tempo isn't set up yet" description="An administrator needs to connect Tempo before it can help. Everything else in PULSE works as usual." />}
+      </ChatScroll>
+      <div className="pt-2">
+        <PromptComposer
+          status={chat.status}
+          onSubmit={submit}
+          onStop={chat.stop}
+          placeholder="Ask Tempo"
+          maxLength={MAX_MESSAGE_CHARS}
+          allowEmpty={ready.length > 0}
+          disabled={blocked}
+          disabledReason={chat.notice?.kind === "unconfigured" ? "Tempo isn't set up yet." : chat.notice?.kind === "rate-limit" ? chat.notice.description : undefined}
+          onFilesSelected={attachments.length < MAX_IMAGES ? addFiles : undefined}
+          accept="image/*"
+          autoFocus
+          attachments={
+            attachments.length > 0
+              ? attachments.map((a) => (
+                  <AttachmentChip
+                    key={a.id}
+                    name={a.name}
+                    type="image/jpeg"
+                    size={a.image?.bytes}
+                    previewUrl={a.image?.previewUrl}
+                    status={a.status === "error" ? "error" : a.status === "ready" ? "ready" : "processing"}
+                    error={a.error}
+                    onRemove={() => remove(a.id)}
+                  />
+                ))
+              : undefined
+          }
+        />
+      </div>
+    </div>
+  );
+}

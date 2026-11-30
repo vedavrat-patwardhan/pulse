@@ -103,3 +103,13 @@ export function getCronSecret(): string {
   if (typeof window !== "undefined") throw new Error("getCronSecret() must not be called in the browser.");
   return parse(z.object({ CRON_SECRET: z.string().min(16) }), { CRON_SECRET: process.env.CRON_SECRET }, "cron").CRON_SECRET;
 }
+
+/**
+ * Anthropic API key for Tempo (the in-app assistant). Server only; never log it. Returns null when it is
+ * not configured, so the app runs without it and the UI says Tempo isn't set up yet.
+ */
+export function getAnthropicKey(): string | null {
+  if (typeof window !== "undefined") throw new Error("getAnthropicKey() must not be called in the browser.");
+  const key = process.env.ANTHROPIC_API_KEY?.trim();
+  return key ? key : null;
+}
