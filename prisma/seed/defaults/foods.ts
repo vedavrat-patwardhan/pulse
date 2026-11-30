@@ -82,7 +82,7 @@ const pc = (name: string, aliases: string[], n: Nutr, servings: Serving[], gpp: 
   add(name, aliases, "per_piece", n, servings, { ...o, gpp });
 
 // --- Grains & breads
-pc("Roti (phulka)", ["phulka", "chapati", "roti", "fulka"], [100, 3.2, 20, 0.8, 2.6], [["1 roti (40 g)", 40, true]], 40);
+pc("Roti (phulka)", ["phulka", "chapati", "chapathi", "chapatti", "roti", "fulka", "wheat roti"], [100, 3.2, 20, 0.8, 2.6], [["1 roti (40 g)", 40, true]], 40);
 pc("Chapati with ghee", ["roti with ghee", "ghee roti", "ghee chapati"], [140, 3.3, 20, 4.8, 2.6], [["1 roti (45 g)", 45, true]], 45);
 pc("Paratha, plain", ["plain paratha", "tawa paratha"], [260, 5.5, 36, 10.5, 3.5], [["1 paratha (80 g)", 80, true]], 80);
 pc("Aloo paratha", ["potato paratha"], [290, 6, 41, 11, 3.5], [["1 paratha (110 g)", 110, true]], 110, { src: RECIPE });
@@ -170,7 +170,7 @@ g("Paneer tikka", ["grilled paneer"], [230, 15, 5, 16, 1], [["4 pieces (100 g)",
 g("Palak paneer", ["spinach paneer"], [140, 7.5, 6, 10, 2.2], [["1 katori (150 g)", 150, true]], { src: RECIPE });
 
 // --- Vegetables & sabzis
-g("Aloo sabzi", ["potato curry", "aloo sabji", "aloo gobi gravy"], [110, 2, 15, 4.5, 2], [["1 katori (120 g)", 120, true]], { src: RECIPE });
+g("Aloo sabzi", ["potato curry", "aloo sabji", "potato sabzi", "potato sabji", "aloo gobi gravy"], [110, 2, 15, 4.5, 2], [["1 katori (120 g)", 120, true]], { src: RECIPE });
 g("Bhindi sabzi", ["okra fry", "bhindi masala"], [90, 2, 8, 5.5, 3.5], [["1 katori (100 g)", 100, true]], { src: RECIPE });
 g("Mixed vegetable sabzi", ["mix veg", "mixed veg"], [80, 2.2, 9, 4, 3], [["1 katori (120 g)", 120, true]], { src: RECIPE });
 g("Cabbage sabzi", ["patta gobi sabzi", "cabbage poriyal"], [65, 1.8, 6.5, 3.5, 2.5], [["1 katori (100 g)", 100, true]], { src: RECIPE });

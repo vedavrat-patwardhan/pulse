@@ -280,6 +280,20 @@ describe.skipIf(!hasDb)("nutrition module", () => {
       }
     });
 
+    it("finds foods from natural phrasings and spelling variants", async () => {
+      const top = async (q: string) => (await n.searchFoods(B, { q }))[0]?.name ?? null;
+      expect(await top("potato sabji")).toBe("Aloo sabzi");
+      expect(await top("wheat roti")).toBe("Roti (phulka)");
+      expect(await top("chapathi")).toBe("Roti (phulka)");
+      expect(await top("dahi")).toBe("Curd (dahi)");
+      expect(await top("dahi rice")).toBe("Curd rice");
+      expect((await n.searchFoods(B, { q: "egg bhurji" })).map((x) => x.name)).toContain("Egg bhurji");
+      // No food has all three words: falls back to any-token matches, best first.
+      const fallback = await n.searchFoods(B, { q: "paneer butter masala" });
+      expect(fallback.length).toBeGreaterThan(0);
+      expect(fallback.some((x) => /paneer/i.test(x.name))).toBe(true);
+    });
+
     it("sees app foods by alias, favourites app foods per user, and soft-deletes own foods", async () => {
       const hits = await n.searchFoods(B, { q: "dahi" });
       expect(hits.some((h) => h.name === "Curd (dahi)" && !h.isOwn)).toBe(true);

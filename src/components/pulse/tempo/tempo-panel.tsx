@@ -12,6 +12,7 @@ import { ToolCall } from "@/components/tool-call";
 import { MAX_IMAGES, MAX_MESSAGE_CHARS, UNDO_WINDOW_MS } from "@/modules/assistant/domain/constants";
 import { prepareImage, type PreparedImage } from "./image-resize";
 import { TempoAvatar } from "./tempo-avatar";
+import { TempoMarkdown } from "./tempo-markdown";
 import { useTempoChat, type ChatItem } from "./use-tempo-chat";
 
 const SUGGESTIONS = ["Remove my 4 PM snack", "Log 2 rotis and aloo sabzi for lunch", "I'm on vacation next week", "How did I sleep this week?"];
@@ -126,7 +127,9 @@ export function TempoPanel({ active = true, className = "" }: { active?: boolean
             return (
               <div key={row.id} className="flex gap-2.5">
                 <TempoAvatar size={24} thinking={row.state === "streaming" && row.text.length === 0} className="mt-0.5" />
-                <StreamingText className="min-w-0 flex-1" content={[row.text]} status={row.state === "streaming" ? "streaming" : row.state} onRetry={chat.retry} />
+                <StreamingText className="min-w-0 flex-1" status={row.state === "streaming" ? "streaming" : row.state} onRetry={chat.retry}>
+                  <TempoMarkdown text={row.text} />
+                </StreamingText>
               </div>
             );
           if (row.kind === "tool")

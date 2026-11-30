@@ -2,8 +2,10 @@ import { uuidv7 } from "uuidv7";
 import { writeAudit } from "@/lib/audit";
 import type { Ctx } from "@/lib/context";
 import { db } from "@/lib/db";
+import { Prisma } from "@/generated/prisma/client";
 import { ConflictError, NotFoundError } from "@/lib/errors";
 import { rankFood } from "../domain/nutrition";
+import { canonicalTokens, haystackHasToken, tokenVariants } from "../domain/search-terms";
 import {
   favouriteIds,
   foodInclude,
@@ -34,17 +36,31 @@ function normaliseServings<T extends { isDefault: boolean }>(servings: T[]): T[]
   return servings.map((s, i) => ({ ...s, isDefault: i === idx }));
 }
 
-/** App foods + the user's own, by name/alias (ILIKE). Own, favourite and recently logged foods rank higher. */
+const HAYSTACK = Prisma.sql`lower(name || ' ' || coalesce(array_to_string(aliases, ' '), ''))`;
+const tokenMatch = (token: string) =>
+  Prisma.sql`${HAYSTACK} ILIKE ANY(${tokenVariants(token).map(likePattern)}::text[])`;
+
+/**
+ * App foods + the user's own. The query is normalised to canonical tokens (spelling variants, filler words);
+ * a food matches when every token is in its name/aliases, else (fallback) when any token is, best first.
+ * Own, favourite and recently logged foods rank higher.
+ */
 export async function searchFoods(ctx: Ctx, input: SearchFoodsInput): Promise<FoodView[]> {
   const { q, limit } = searchFoodsSchema.parse(input);
   if (!q) return [];
-  const pattern = likePattern(q);
-  const hits = await db.$queryRaw<{ id: string }[]>`
+  const tokens = canonicalTokens(q);
+  if (tokens.length === 0) return [];
+  const scope = Prisma.sql`deleted_at IS NULL AND (user_id IS NULL OR user_id = ${ctx.userId}::uuid)`;
+  let hits = await db.$queryRaw<{ id: string }[]>`
     SELECT id FROM food_item
-    WHERE deleted_at IS NULL
-      AND (user_id IS NULL OR user_id = ${ctx.userId}::uuid)
-      AND (name ILIKE ${pattern} OR EXISTS (SELECT 1 FROM unnest(aliases) a WHERE a ILIKE ${pattern}))
+    WHERE ${scope} AND ${Prisma.join(tokens.map(tokenMatch), " AND ")}
     LIMIT 200`;
+  if (hits.length === 0 && tokens.length > 1) {
+    hits = await db.$queryRaw<{ id: string }[]>`
+      SELECT id FROM food_item
+      WHERE ${scope} AND (${Prisma.join(tokens.map(tokenMatch), " OR ")})
+      LIMIT 200`;
+  }
   if (hits.length === 0) return [];
   const ids = hits.map((h) => h.id);
   const [rows, favs, recent] = await Promise.all([
@@ -58,19 +74,20 @@ export async function searchFoods(ctx: Ctx, input: SearchFoodsInput): Promise<Fo
   ]);
   const counts = new Map(recent.map((r) => [r.foodId, r._count._all]));
   return rows
-    .map((row) => ({
-      view: toFoodView(row, ctx.userId, favs),
-      score: rankFood(
-        {
-          name: row.name,
-          aliases: row.aliases,
-          isOwn: row.userId === ctx.userId,
-          isFavourite: favs.has(row.id),
-          recentCount: counts.get(row.id) ?? 0,
-        },
-        q,
-      ),
-    }))
+    .map((row) => {
+      const boost = (row.userId === ctx.userId ? 15 : 0) + (favs.has(row.id) ? 10 : 0) + Math.min(counts.get(row.id) ?? 0, 5) * 2;
+      const rank = (query: string) =>
+        rankFood(
+          { name: row.name, aliases: row.aliases, isOwn: row.userId === ctx.userId, isFavourite: favs.has(row.id), recentCount: counts.get(row.id) ?? 0 },
+          query,
+        );
+      const hay = `${row.name} ${row.aliases.join(" ")}`.toLowerCase();
+      const matched = tokens.filter((t) => haystackHasToken(hay, t)).length;
+      // Phrase ranking (exact/prefix) wins; otherwise score by how many tokens matched (all = 20).
+      const phrase = Math.max(rank(q), rank(tokens.join(" ")));
+      const byTokens = matched === 0 ? -1 : (matched === tokens.length ? 20 : matched * 5) + boost;
+      return { view: toFoodView(row, ctx.userId, favs), score: Math.max(phrase, byTokens) };
+    })
     .filter((r) => r.score >= 0)
     .sort((a, b) => b.score - a.score || a.view.name.localeCompare(b.view.name))
     .slice(0, limit)
