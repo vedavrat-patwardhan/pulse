@@ -5,19 +5,13 @@ import { LoginForm } from "./login-form";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-const ERRORS: Record<string, string> = {
-  callback: "That sign-in link didn't work. Please request a new one.",
-  confirm: "That confirmation link is invalid or has expired.",
-};
-
-type SearchParams = Promise<{ next?: string; error?: string }>;
+type SearchParams = Promise<{ next?: string }>;
 
 // URL data is read inside <Suspense> so the static shell (wordmark) streams instantly.
 async function LoginFormFromParams({ searchParams }: { searchParams: SearchParams }) {
   const params = await searchParams;
   const next = safeNextPath(params.next);
-  const initialError = params.error ? ERRORS[params.error] : undefined;
-  return <LoginForm next={next} initialError={initialError} />;
+  return <LoginForm next={next} />;
 }
 
 export default function LoginPage({ searchParams }: { searchParams: SearchParams }) {

@@ -53,9 +53,43 @@ function activityRows(planId: string, userId: string, template: TemplateWithItem
  * transaction that actually inserted the plan generates its activities; a concurrent loser
  * waits on the unique index, then reads the winner's committed plan.
  */
+/**
+ * A plan created before any template existed (e.g. a page rendered during sign-up, before
+ * onboarding created the default templates) stays empty forever otherwise. If the plan has
+ * never had an activity (not even a deleted one) and has no source template, fill it from the
+ * template that resolves now. The conditional update makes concurrent backfills insert once.
+ */
+async function backfillEmptyPlan(
+  tx: Tx,
+  userId: string,
+  localDate: string,
+  existing: { id: string; sourceTemplateId: string | null },
+): Promise<PlanResult | null> {
+  if (existing.sourceTemplateId !== null) return null;
+  const everHadActivity = await tx.plannedActivity.count({ where: { userId, dailyPlanId: existing.id } });
+  if (everHadActivity > 0) return null;
+
+  const template = resolveTemplate(await listTemplatesWithItems(tx, userId), localDate);
+  if (!template) return null;
+
+  const claimed = await tx.dailyPlan.updateMany({
+    where: { id: existing.id, userId, sourceTemplateId: null },
+    data: { sourceTemplateId: template.id, version: { increment: 1 } },
+  });
+  if (claimed.count === 1) {
+    await tx.plannedActivity.createMany({ data: activityRows(existing.id, userId, template) });
+  }
+  const plan = await tx.dailyPlan.findFirstOrThrow({ where: { id: existing.id, userId } });
+  return { plan, created: false, template: { id: template.id, name: template.name } };
+}
+
 export async function ensurePlan(tx: Tx, userId: string, localDate: string): Promise<PlanResult> {
   const existing = await findPlanByDate(tx, userId, localDate);
-  if (existing) return { plan: existing, created: false, template: await templateRef(tx, userId, existing) };
+  if (existing) {
+    const filled = await backfillEmptyPlan(tx, userId, localDate, existing);
+    if (filled) return filled;
+    return { plan: existing, created: false, template: await templateRef(tx, userId, existing) };
+  }
 
   const templates = await listTemplatesWithItems(tx, userId);
   const template = resolveTemplate(templates, localDate);

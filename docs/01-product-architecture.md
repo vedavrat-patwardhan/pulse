@@ -22,7 +22,7 @@ PULSE: personal health & performance OS. **Plan → Execute → Record → Analy
 | Forms / validation | React Hook Form + Zod | Zod schemas shared by client, server actions, route handlers and the sync endpoint |
 | Charts | Hairline charts for complete-data visuals, **Recharts** for analytics with gaps | Hairline `trend-chart` takes `number[]` (no nulls), so it can't tell missing data from zero. Recharts with `connectNulls={false}` can. |
 | DB | Supabase Postgres + Prisma ORM + Prisma Migrate | |
-| Auth | Supabase Auth (`@supabase/ssr`, cookie sessions) | Email + password, plus a magic link |
+| Auth | Supabase Auth (`@supabase/ssr`, cookie sessions) | **Open self sign-up, email + password only, no email verification** (no magic links). Supabase dashboard: "Allow new users to sign up" ON, "Confirm email" OFF. Admin scripts (`pnpm user:create` / `user:password` / `user:list`, see `docs/operations.md`) remain for creating accounts or resetting passwords; there is no email-based reset. |
 | Files | Supabase Storage, **private** bucket, short-lived signed URLs | Progress photos |
 | Offline | Hand-written service worker (or Serwist, see risks) + **Dexie** (IndexedDB) + an operation queue | |
 | Hosting | Netlify (Next.js runtime / OpenNext adapter), scheduled functions for reminders | |

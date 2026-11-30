@@ -14,7 +14,10 @@
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed/index.ts",
-    "db:seed:personal": "tsx prisma/seed/personal.ts"
+    "db:seed:personal": "tsx prisma/seed/personal.ts",
+    "user:create": "tsx scripts/users/create.ts",
+    "user:password": "tsx scripts/users/password.ts",
+    "user:list": "tsx scripts/users/list.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

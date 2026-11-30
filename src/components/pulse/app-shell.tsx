@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { Avatar } from "@/components/avatar";
 import { Sidebar, type SidebarItem } from "@/components/sidebar";
+import { Toaster } from "@/components/toast-stack";
 import { BottomTabs } from "./bottom-tabs";
 import { ConnectionStatus } from "./connection-status";
 import { LocalDate } from "./local-date";
@@ -91,6 +92,8 @@ export function AppShell({ email, children }: { email: string | null; children: 
         <div className="mx-auto w-full max-w-[1200px] px-4 md:px-6">{children}</div>
       </main>
       <BottomTabs />
+      {/* Single toast host for the whole app; top-center keeps it clear of the mobile tab bar. */}
+      <Toaster position="top-center" />
     </Sidebar>
   );
 }

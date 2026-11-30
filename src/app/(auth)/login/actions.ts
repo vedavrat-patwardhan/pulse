@@ -1,6 +1,5 @@
 "use server";
 
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { safeNextPath } from "@/lib/safe-redirect";
@@ -8,37 +7,22 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export type AuthFormState = {
   error?: string;
-  message?: string;
-  fieldErrors?: { email?: string; password?: string };
+  notice?: string;
+  fieldErrors?: { email?: string; password?: string; confirmPassword?: string };
 };
 
-const emailSchema = z.email("Enter a valid email address.");
-const passwordSchema = z.string().min(8, "Use at least 8 characters.").max(72, "Use at most 72 characters.");
-
-const schemas = {
-  signin: z.object({ email: emailSchema, password: z.string().min(1, "Enter your password.") }),
-  signup: z.object({ email: emailSchema, password: passwordSchema }),
-  magic: z.object({ email: emailSchema }),
-} as const;
-
-async function getOrigin(): Promise<string> {
-  const h = await headers();
-  const host = h.get("x-forwarded-host") ?? h.get("host");
-  const proto = h.get("x-forwarded-proto") ?? (host?.startsWith("localhost") ? "http" : "https");
-  return `${proto}://${host}`;
-}
+const signInSchema = z.object({
+  email: z.email("Enter a valid email address."),
+  password: z.string().min(1, "Enter your password."),
+});
 
 export async function authenticate(
   _prev: AuthFormState,
   formData: FormData,
 ): Promise<AuthFormState> {
-  const mode = String(formData.get("mode") ?? "signin");
-  if (mode !== "signin" && mode !== "signup" && mode !== "magic") {
-    return { error: "Something went wrong. Please try again." };
-  }
   const next = safeNextPath(String(formData.get("next") ?? ""));
 
-  const parsed = schemas[mode].safeParse({
+  const parsed = signInSchema.safeParse({
     email: String(formData.get("email") ?? "").trim().toLowerCase(),
     password: formData.get("password") ?? "",
   });
@@ -52,31 +36,65 @@ export async function authenticate(
     }
     return { fieldErrors };
   }
-  const { email } = parsed.data;
-  const rawPassword = formData.get("password");
-  const password = typeof rawPassword === "string" ? rawPassword : "";
 
   const supabase = await createSupabaseServerClient();
-  const emailRedirectTo = `${await getOrigin()}/auth/callback?next=${encodeURIComponent(next)}`;
+  const { error } = await supabase.auth.signInWithPassword(parsed.data);
+  // Same message for unknown email and wrong password: never reveal which accounts exist.
+  if (error) return { error: "Email or password is incorrect." };
+  redirect(next);
+}
 
-  if (mode === "signin") {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) return { error: "Incorrect email or password." };
-    redirect(next);
+const signUpSchema = z
+  .object({
+    displayName: z.string().trim().max(80, "Keep the name under 80 characters."),
+    email: z.email("Enter a valid email address."),
+    password: z.string().min(10, "Use at least 10 characters."),
+    confirmPassword: z.string(),
+  })
+  .refine((v) => v.password === v.confirmPassword, {
+    path: ["confirmPassword"],
+    message: "Passwords do not match.",
+  });
+
+export async function signUp(
+  _prev: AuthFormState,
+  formData: FormData,
+): Promise<AuthFormState> {
+  const parsed = signUpSchema.safeParse({
+    displayName: String(formData.get("displayName") ?? ""),
+    email: String(formData.get("email") ?? "").trim().toLowerCase(),
+    password: String(formData.get("password") ?? ""),
+    confirmPassword: String(formData.get("confirmPassword") ?? ""),
+  });
+  if (!parsed.success) {
+    const fieldErrors: NonNullable<AuthFormState["fieldErrors"]> = {};
+    for (const issue of parsed.error.issues) {
+      const key = issue.path[0];
+      if (
+        (key === "email" || key === "password" || key === "confirmPassword") &&
+        !fieldErrors[key]
+      ) {
+        fieldErrors[key] = issue.message;
+      }
+    }
+    return { fieldErrors };
   }
 
-  if (mode === "signup") {
-    const { data, error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { emailRedirectTo },
-    });
-    if (error) return { error: "We couldn't create that account. Try signing in instead." };
-    if (data.session) redirect(next);
-    return { message: "Check your email to confirm your account." };
-  }
+  const { displayName, email, password } = parsed.data;
+  const supabase = await createSupabaseServerClient();
+  const { data, error } = await supabase.auth.signUp({
+    email,
+    password,
+    options: { data: { display_name: displayName } },
+  });
 
-  const { error } = await supabase.auth.signInWithOtp({ email, options: { emailRedirectTo } });
-  if (error) return { error: "We couldn't send a link right now. Please try again shortly." };
-  return { message: "Magic link sent. Check your email." };
+  if (error) {
+    if (error.code === "user_already_exists" || error.code === "email_exists") {
+      return { error: "An account with this email already exists. Try signing in." };
+    }
+    if (error.code === "weak_password") return { error: error.message };
+    return { error: "Could not create your account. Please try again." };
+  }
+  if (data.session) redirect("/onboarding");
+  return { notice: "Account created. Check your email to confirm, then sign in." };
 }

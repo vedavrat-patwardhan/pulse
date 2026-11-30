@@ -5,11 +5,14 @@ import {
   addActivity,
   applyTemplateToDay,
   deleteActivity,
+  getOrCreateDailyPlan,
   rescheduleActivity,
+  updateActivity,
   type AddActivityInput,
   type ApplyTemplateToDayInput,
   type DeleteActivityInput,
   type RescheduleActivityInput,
+  type UpdateActivityInput,
 } from "@/modules/day";
 import {
   createDefaultTemplates,
@@ -68,4 +71,15 @@ export async function addActivityAction(input: AddActivityInput) {
 }
 export async function deleteActivityAction(input: DeleteActivityInput) {
   return runAction(PATHS, (ctx) => deleteActivity(ctx, input));
+}
+/** Materialises a day's plan from its resolved template (idempotent). Used by "Create this day's plan". */
+export async function createDayPlanAction(localDate: string) {
+  return runAction(PATHS, async (ctx) => {
+    const { plan, created, template } = await getOrCreateDailyPlan(ctx, localDate);
+    return { planId: plan.id, created, templateName: template?.name ?? null };
+  });
+}
+/** Edits an activity's title, category or flags (used for the category sheet after a calendar create). */
+export async function updateActivityAction(input: UpdateActivityInput) {
+  return runAction(PATHS, (ctx) => updateActivity(ctx, input));
 }

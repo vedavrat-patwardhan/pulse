@@ -29,3 +29,14 @@ export async function requireOnboardedUser(): Promise<AuthUser> {
   if (!onboardedAt) redirect("/onboarding");
   return user;
 }
+
+/**
+ * Ctx for pages inside the (app) shell. Layout redirects in Next don't stop the page from
+ * rendering in parallel, so every app page must enforce onboarding itself; otherwise a page
+ * could, for example, create an empty daily plan before onboarding creates the templates.
+ */
+export async function getAppCtx(): Promise<Ctx & { email: string | null }> {
+  const user = await requireOnboardedUser();
+  const { tz } = await loadProfileState(user.id);
+  return { userId: user.id, tz, email: user.email };
+}

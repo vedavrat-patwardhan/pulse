@@ -1,10 +1,14 @@
 import "server-only";
 import { createServerClient } from "@supabase/ssr";
 import { cookies } from "next/headers";
+import { connection } from "next/server";
 import { getPublicEnv } from "@/lib/env";
 
 /** Per-request Supabase client bound to the request cookies. */
 export async function createSupabaseServerClient() {
+  // supabase-js reads Date.now() while initialising; mark the render as request-time
+  // first so Cache Components never treats it as prerenderable.
+  await connection();
   const cookieStore = await cookies();
   const env = getPublicEnv();
   return createServerClient(

@@ -1,14 +1,54 @@
 import type { Metadata } from "next";
-import { PageStub } from "@/components/pulse/page-stub";
+import { Suspense } from "react";
+import { PlanHeader } from "@/components/pulse/plan/plan-header";
+import { recurrenceSummary, resolveWeekStart, toPlanDayView } from "@/components/pulse/plan/plan-logic";
+import { PlanWeek } from "@/components/pulse/plan/plan-week";
+import { WeekSkeleton } from "@/components/pulse/plan/plan-skeletons";
+import { getAppCtx } from "@/lib/get-ctx";
+import { todayIn } from "@/lib/time";
+import { getWeek } from "@/modules/day";
+import { listTemplates, parseRecurrence } from "@/modules/routine";
+import { getWeekStartsOn } from "./data";
 
 export const metadata: Metadata = { title: "Plan" };
 
-export default function PlanPage() {
+type SearchParams = Promise<{ week?: string | string[] }>;
+
+// searchParams and the user's data are read inside <Suspense> so the header streams instantly.
+async function WeekContent({ searchParams }: { searchParams: SearchParams }) {
+  const { week } = await searchParams;
+  const ctx = await getAppCtx();
+  const today = todayIn(ctx.tz);
+  const weekStartsOn = await getWeekStartsOn(ctx.userId);
+  const weekStart = resolveWeekStart(typeof week === "string" ? week : undefined, today, weekStartsOn);
+  const [days, templates] = await Promise.all([getWeek(ctx, weekStart), listTemplates(ctx)]);
+
   return (
-    <PageStub
-      title="Plan"
-      emptyTitle="Your weekly plan arrives in a coming phase"
-      emptyDescription="Routines and the week calendar will live here."
+    <PlanWeek
+      tz={ctx.tz}
+      today={today}
+      weekStart={weekStart}
+      weekStartsOn={weekStartsOn}
+      days={days.map(toPlanDayView)}
+      templates={templates
+        .filter((t) => t.active)
+        .map((t) => ({
+          id: t.id,
+          name: t.name,
+          summary: recurrenceSummary(parseRecurrence(t.recurrence)),
+          itemCount: t.items.length,
+        }))}
     />
+  );
+}
+
+export default function PlanPage({ searchParams }: { searchParams: SearchParams }) {
+  return (
+    <div className="py-4 md:py-6">
+      <PlanHeader title="Plan" description="Your week, and the routines it's built from." tab="week" />
+      <Suspense fallback={<WeekSkeleton />}>
+        <WeekContent searchParams={searchParams} />
+      </Suspense>
+    </div>
   );
 }
