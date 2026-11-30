@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { usePortalHost } from "./floating";
 import { TextMorph } from "./text-morph";
 
 /* ─────────────────────────────────────────────────────────
@@ -116,6 +117,7 @@ export function PillSelect({
   const [highlight, setHighlight] = React.useState({ top: 0, height: 0, ready: false });
   const [quiet, setQuiet] = React.useState(false);
   const wrapRef = React.useRef<HTMLDivElement>(null);
+  const { host, attach: attachHost } = usePortalHost(wrapRef);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const panelRef = React.useRef<HTMLDivElement>(null);
   const surfaceRef = React.useRef<HTMLDivElement>(null);
@@ -291,7 +293,7 @@ export function PillSelect({
 
   return (
     <div
-      ref={wrapRef}
+      ref={attachHost}
       className={`relative ${block ? "flex w-full min-w-0" : "inline-flex"} ${className}`}
       onKeyDown={(e) => {
         setQuiet(false);
@@ -327,7 +329,7 @@ export function PillSelect({
         {renderValue ? renderValue(selected, expanded) : pillText}
       </button>
 
-      {mounted &&
+      {mounted && host &&
         createPortal(
         <div
           ref={surfaceRef}
@@ -427,7 +429,7 @@ export function PillSelect({
             </div>
           </div>
         </div>,
-          document.body,
+          host,
         )}
     </div>
   );

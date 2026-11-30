@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { enterStyle, themeVars, useDismiss, useFloating, usePresence, type Align, type Side } from "./floating";
+import { enterStyle, themeVars, useDismiss, useFloating, usePresence, type Align, type Side, usePortalHost } from "./floating";
 import { MenuList, type MenuEntry } from "./menu-list";
 import { useInteractionReducedMotion } from "./ui-interaction-motion";
 
@@ -39,6 +39,7 @@ export interface DropdownMenuProps {
 export function DropdownMenu({ trigger, items, side = "bottom", align = "start", open: controlled, onOpenChange, label, minWidth = 200 }: DropdownMenuProps) {
   const reduced = useInteractionReducedMotion();
   const anchor = React.useRef<HTMLSpanElement>(null);
+  const { host, attach: attachHost } = usePortalHost(anchor);
   const surface = React.useRef<HTMLDivElement>(null);
   const [own, setOwn] = React.useState(false);
   const [focusOn, setFocusOn] = React.useState<"first" | "last" | "none">("none");
@@ -67,7 +68,7 @@ export function DropdownMenu({ trigger, items, side = "bottom", align = "start",
 
   return (
     <>
-      <span ref={anchor} className="inline-flex">
+      <span ref={attachHost} className="inline-flex">
         {React.cloneElement(trigger, {
           id: trigger.props.id ?? triggerId,
           "aria-haspopup": "menu",
@@ -88,7 +89,7 @@ export function DropdownMenu({ trigger, items, side = "bottom", align = "start",
           },
         })}
       </span>
-      {mounted &&
+      {mounted && host &&
         createPortal(
           <div
             ref={surface}
@@ -98,7 +99,7 @@ export function DropdownMenu({ trigger, items, side = "bottom", align = "start",
           >
             <MenuList items={items} label={label} autoFocus={focusOn} onClose={() => setOpen(false, true)} />
           </div>,
-          document.body,
+          host,
         )}
     </>
   );

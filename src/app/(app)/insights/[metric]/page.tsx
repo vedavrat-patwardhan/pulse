@@ -1,7 +1,8 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { DETAIL_RANGES, DetailRangeBar, type DetailRange } from "@/components/pulse/insights/detail-range-bar";
+import { DetailRangeBar } from "@/components/pulse/insights/detail-range-bar";
+import { DETAIL_RANGES, type DetailRange } from "@/components/pulse/insights/detail-ranges";
 import { DetailChart } from "@/components/pulse/insights/detail-chart";
 import { EntriesTable } from "@/components/pulse/insights/entries-table";
 import { dataLine, trendText } from "@/components/pulse/insights/format";

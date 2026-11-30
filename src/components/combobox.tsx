@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
+import { usePortalHost } from "./floating";
 import { EASE, fly, play, snapshot, textRect, type Snapshot } from "./combobox-motion";
 import { NumberRoll } from "./number-roll";
 import { StatusButton } from "./status-button";
@@ -424,6 +425,8 @@ export function Combobox(props: ComboboxProps) {
   const [announce, setAnnounce] = React.useState("");
 
   const anchorRef = React.useRef<HTMLDivElement>(null);
+
+  const { host, attach: attachHost } = usePortalHost(anchorRef);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
   const surfaceRef = React.useRef<HTMLDivElement>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -1059,7 +1062,7 @@ export function Combobox(props: ComboboxProps) {
       </div>,
     );
 
-  const panel = mounted
+  const panel = mounted && host
     ? createPortal(
         <div
           ref={surfaceRef}
@@ -1194,12 +1197,12 @@ export function Combobox(props: ComboboxProps) {
             </div>
           )}
         </div>,
-        document.body,
+        host,
       )
     : null;
 
   return (
-    <div ref={anchorRef} className={`relative ${pill ? "inline-flex max-w-full" : "w-full"} ${className}`}>
+    <div ref={attachHost} className={`relative ${pill ? "inline-flex max-w-full" : "w-full"} ${className}`}>
       {field}
       {clearable && !multiple && (
         <button

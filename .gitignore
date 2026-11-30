@@ -48,3 +48,6 @@ prisma/seed/personal.local.json
 /playwright-report/
 supabase/.temp/
 .netlify/
+
+# playwright auth state
+/tests/e2e/.auth/

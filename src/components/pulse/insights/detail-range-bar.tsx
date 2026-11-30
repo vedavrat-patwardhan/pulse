@@ -3,14 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { SegmentedControl } from "@/components/segmented-control";
-
-export const DETAIL_RANGES = [
-  { value: "7d", label: "7d", days: 7 },
-  { value: "30d", label: "30d", days: 30 },
-  { value: "90d", label: "90d", days: 90 },
-  { value: "1y", label: "1y", days: 365 },
-] as const;
-export type DetailRange = (typeof DETAIL_RANGES)[number]["value"];
+import { DETAIL_RANGES, type DetailRange } from "./detail-ranges";
 
 export function DetailRangeBar({ metric, range }: { metric: string; range: DetailRange }) {
   const router = useRouter();

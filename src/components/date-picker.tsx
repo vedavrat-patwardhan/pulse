@@ -3,7 +3,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Field, fieldSurface, useFieldIds, useShake } from "./field";
-import { enterStyle, themeVars, useDismiss, useFloating, usePresence } from "./floating";
+import { enterStyle, themeVars, useDismiss, useFloating, usePresence, usePortalHost } from "./floating";
 import { TextMorph } from "./text-morph";
 import { EASE_OUT, EASE_THROW, INTERACTION_FOCUS, INTERACTION_PRESS, useInteractionReducedMotion } from "./ui-interaction-motion";
 
@@ -153,6 +153,7 @@ export function DatePicker({
   const [focusDay, setFocusDay] = React.useState<string | null>(null);
   const [dir, setDir] = React.useState(0);
   const anchor = React.useRef<HTMLDivElement>(null);
+  const { host, attach: attachHost } = usePortalHost(anchor);
   const surface = React.useRef<HTMLDivElement>(null);
   const grid = React.useRef<HTMLDivElement>(null);
   const { mounted, shown } = usePresence(open, 180);
@@ -290,7 +291,7 @@ export function DatePicker({
 
   return (
     <Field id={ids.id} label={label} hint={hint} error={error ?? (badInput ? "Couldn't read that date. Try “tomorrow” or “4 Nov”." : undefined)} className={className}>
-      <div ref={anchor}>
+      <div ref={attachHost}>
         <div ref={shakeRef} className={`${fieldSurface({ invalid: !!error || badInput, disabled })} h-9 text-[16px] sm:text-[13.5px]`}>
           <input
             id={ids.id}
@@ -333,7 +334,7 @@ export function DatePicker({
           </button>
         </div>
       </div>
-      {mounted &&
+      {mounted && host &&
         createPortal(
           <div
             ref={surface}
@@ -416,7 +417,7 @@ export function DatePicker({
               )}
             </div>
           </div>,
-          document.body,
+          host,
         )}
     </Field>
   );

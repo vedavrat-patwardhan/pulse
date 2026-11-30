@@ -214,7 +214,9 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 const getToasts = () => toasts;
-const getNone = () => [] as ToastData[];
+// One shared empty list: useSyncExternalStore needs the server snapshot to be referentially stable.
+const NO_TOASTS: ToastData[] = [];
+const getNone = () => NO_TOASTS;
 
 /* ── Motion & Animation Constants ── */
 

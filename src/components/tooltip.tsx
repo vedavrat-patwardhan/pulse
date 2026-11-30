@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import { createPortal } from "react-dom";
-import { enterStyle, themeVars, useFloating, usePresence, type Align, type Side } from "./floating";
+import { enterStyle, themeVars, useFloating, usePresence, type Align, type Side, usePortalHost } from "./floating";
 import { EASE_OUT, useInteractionReducedMotion } from "./ui-interaction-motion";
 
 /* ─────────────────────────────────────────────────────────
@@ -39,6 +39,7 @@ const WARM_MS = 450;
 export function Tooltip({ children, content, shortcut, side = "top", align = "center", delay = 500, disabled }: TooltipProps) {
   const reduced = useInteractionReducedMotion();
   const anchor = React.useRef<HTMLSpanElement>(null);
+  const { host, attach: attachHost } = usePortalHost(anchor);
   const surface = React.useRef<HTMLDivElement>(null);
   const [open, setOpen] = React.useState(false);
   const [warm, setWarm] = React.useState(false);
@@ -95,7 +96,7 @@ export function Tooltip({ children, content, shortcut, side = "top", align = "ce
   return (
     <>
       <span
-        ref={anchor}
+        ref={attachHost}
         className="inline-flex"
         onPointerEnter={(e) => e.pointerType === "mouse" && show(false)}
         onPointerLeave={hide}
@@ -106,7 +107,7 @@ export function Tooltip({ children, content, shortcut, side = "top", align = "ce
       >
         {React.cloneElement(children, { "aria-describedby": open ? id : children.props["aria-describedby"] })}
       </span>
-      {mounted &&
+      {mounted && host &&
         createPortal(
           <div
             ref={surface}
@@ -118,7 +119,7 @@ export function Tooltip({ children, content, shortcut, side = "top", align = "ce
             {content}
             {shortcut && <kbd className="font-mono text-[10.5px] text-background/60">{shortcut}</kbd>}
           </div>,
-          document.body,
+          host,
         )}
     </>
   );

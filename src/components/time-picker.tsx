@@ -3,7 +3,7 @@
 import * as React from "react";
 import { createPortal } from "react-dom";
 import { Field, fieldSurface, useFieldIds, useShake } from "./field";
-import { enterStyle, themeVars, useDismiss, useFloating, usePresence } from "./floating";
+import { enterStyle, themeVars, useDismiss, useFloating, usePresence, usePortalHost } from "./floating";
 import { NumberRoll } from "./number-roll";
 import { TextMorph } from "./text-morph";
 import { Wheel, WheelPicker } from "./wheel-picker";
@@ -104,6 +104,7 @@ export function TimePicker({
   const [draft, setDraft] = React.useState("");
   const [badInput, setBadInput] = React.useState(false);
   const anchor = React.useRef<HTMLDivElement>(null);
+  const { host, attach: attachHost } = usePortalHost(anchor);
   const surface = React.useRef<HTMLDivElement>(null);
   const trigger = React.useRef<HTMLButtonElement>(null);
   const input = React.useRef<HTMLInputElement>(null);
@@ -187,7 +188,7 @@ export function TimePicker({
 
   return (
     <Field id={ids.id} label={label} hint={hint} error={error} className={className}>
-      <div ref={anchor}>
+      <div ref={attachHost}>
         <button
           ref={trigger}
           id={ids.id}
@@ -226,7 +227,7 @@ export function TimePicker({
         </button>
       </div>
       {name && <input type="hidden" name={name} value={current ?? ""} />}
-      {mounted &&
+      {mounted && host &&
         createPortal(
           <div
             ref={surface}
@@ -306,7 +307,7 @@ export function TimePicker({
               </button>
             </div>
           </div>,
-          document.body,
+          host,
         )}
     </Field>
   );

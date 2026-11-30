@@ -33,6 +33,24 @@ export function themeVars(anchor: Element | null): React.CSSProperties {
   return vars as React.CSSProperties;
 }
 
+/**
+ * Where to portal a popover: inside the anchor's modal <dialog> when there is one. The dialog sits
+ * in the browser's top layer and makes everything else inert, so a list portalled to <body>
+ * would open invisibly behind it.
+ */
+export function usePortalHost<T extends Element>(anchorRef: React.RefObject<T | null>) {
+  const [host, setHost] = React.useState<HTMLElement | null>(null);
+  // Resolved when the anchor mounts (long before a popover opens), so the portal never waits a render.
+  const attach = React.useCallback(
+    (node: T | null) => {
+      anchorRef.current = node;
+      setHost(node ? (node.closest<HTMLElement>("dialog") ?? document.body) : null);
+    },
+    [anchorRef],
+  );
+  return { host, attach };
+}
+
 const OPPOSITE: Record<Side, Side> = { top: "bottom", bottom: "top", left: "right", right: "left" };
 
 export interface Placement {
