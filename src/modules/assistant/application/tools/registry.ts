@@ -1,10 +1,15 @@
 import { uuidv7 } from "uuidv7";
-import type { z } from "zod";
+import { z } from "zod";
 import type { Ctx } from "@/lib/context";
 import { db } from "@/lib/db";
 import { ConflictError, InvalidInputError, NotFoundError } from "@/lib/errors";
 import { addDays, isLocalDate } from "@/lib/local-date";
-import { todayIn } from "@/lib/time";
+import { plannedToInstant, todayIn } from "@/lib/time";
+import { createCustomExercise, listExercises } from "@/modules/training/application/exercises";
+import { listWorkoutsForDay } from "@/modules/training/application/sessions";
+import { saveWorkoutFlow } from "@/modules/training/application/coach";
+import { flowSchema } from "@/modules/training/domain/flow";
+import { createCustomExerciseSchema } from "@/modules/training/schemas";
 import { getSummaries } from "@/modules/analytics";
 import { getDay } from "@/modules/day";
 import { foodsByIds, getNutritionDay, getWaterLogs, logFood, logWater, searchFoods } from "@/modules/nutrition";
@@ -90,12 +95,13 @@ const getToday = defineTool({
   schema: S.getTodayInput,
   mutating: false,
   async run(_in, { ctx, today, now }) {
-    const [day, nutrition, sleep, checkIn, vacations] = await Promise.all([
+    const [day, nutrition, sleep, checkIn, vacations, workouts] = await Promise.all([
       getDay(ctx, today),
       getNutritionDay(ctx, { localDate: today }),
       getSleepRange(ctx, { from: today, to: today }),
       getCheckIn(ctx, today),
       listVacations(ctx),
+      listWorkoutsForDay(ctx, today),
     ]);
     const night = sleep.days[0]?.night ?? null;
     const t = nutrition.targets;
@@ -126,7 +132,9 @@ const getToday = defineTool({
           .map((m) => ({ type: m.type, kcal: r0(m.totals.kcal), proteinG: r1(m.totals.proteinG), items: m.entries.map((e) => e.name) })),
         estimatedEntries: nutrition.estimateCount,
       },
-      water: { totalMl: nutrition.water.totalMl, targetMl: nutrition.water.targetMl },
+      water: { totalMl: nutrition.water.totalMl, targetMl: nutrition.water.targetMl,
+        entries: nutrition.water.logs.map((entry) => ({ ml: entry.amountMl, time: clockOf(new Date(entry.loggedAt), today, ctx.tz) })) },
+      workouts: workouts.map((workout) => ({ name: workout.name ?? workout.kind, durationSec: workout.durationSec, start: clockOf(workout.startedAt, today, ctx.tz), end: clockOf(workout.endedAt, today, ctx.tz) })),
       sleep: night
         ? { durationMin: night.durationMin, bedtime: toHHMM(night.bedtimeMinute), wake: toHHMM(night.wakeMinute), quality: night.quality }
         : null,
@@ -415,13 +423,17 @@ const logMeal = defineTool({
 const logWaterTool = defineTool({
   name: "log_water",
   label: "Logging water",
-  description: "Log water drunk, in millilitres (1 glass is about 250 ml).",
+  description: "Log water drunk, in millilitres (1 glass is about 250 ml). Pass the local date and HH:MM when the user gave a time. If no date or time is supplied, log it now.",
   schema: S.logWaterInput,
   mutating: true,
-  async run(input, { ctx, conversationId, today }) {
-    const log = await logWater(ctx, { id: uuidv7(), amountMl: input.amount_ml });
-    const total = (await getWaterLogs(ctx, today)).reduce((n, l) => n + l.amountMl, 0);
-    const summary = `Logged ${input.amount_ml} ml of water (${total} ml today)`;
+  async run(input, { ctx, conversationId, today, now }) {
+    if (input.date && input.date !== today && !input.time) throw new InvalidInputError("What time did you drink it?");
+    const date = input.date ?? today;
+    const at = input.time ? plannedToInstant(date, parseHHMM(input.time)!, ctx.tz) : now;
+    if (at > now) throw new InvalidInputError("That drinking time is in the future.");
+    const log = await logWater(ctx, { id: uuidv7(), amountMl: input.amount_ml, at });
+    const total = (await getWaterLogs(ctx, log.localDate)).reduce((n, l) => n + l.amountMl, 0);
+    const summary = `Logged ${input.amount_ml} ml of water${input.time ? ` at ${input.time}` : ""} (${total} ml ${log.localDate === today ? "today" : `on ${log.localDate}`})`;
     const actionId = await recordAction(db, {
       userId: ctx.userId,
       conversationId,
@@ -429,7 +441,61 @@ const logWaterTool = defineTool({
       summary,
       undo: undoPayload({ op: "soft_delete", table: "water_log", rows: [{ id: log.id, version: 1 }] }),
     });
-    return { result: { loggedMl: input.amount_ml, totalTodayMl: total }, summary, actionId };
+    return { result: { loggedMl: input.amount_ml, date: log.localDate, time: clockOf(at, log.localDate, ctx.tz), totalTodayMl: log.localDate === today ? total : undefined, totalForDateMl: total }, summary, actionId };
+  },
+});
+
+const searchExercises = defineTool({
+  name: "search_exercises",
+  label: "Searching exercises",
+  description: "Find catalog exercises by name, equipment or muscle. Return real IDs to use for workout steps.",
+  schema: z.object({ query: z.string().trim().min(1).max(80) }),
+  mutating: false,
+  async run({ query }, { ctx }) {
+    const matches = await listExercises(ctx, { search: query, limit: 12 });
+    const result = matches.map(({ id, name, kind, equipment, loadType }) => ({ id, name, kind, equipment, loadType }));
+    return { result, summary: plural(result.length, "exercise") };
+  },
+});
+
+const addExercise = defineTool({
+  name: "add_custom_exercise",
+  label: "Adding an exercise",
+  description: "Add an exercise to the user's private library when the user explicitly requests it and the catalog has no exact match. Search first.",
+  schema: createCustomExerciseSchema,
+  mutating: true,
+  async run(input, { ctx, conversationId }) {
+    const existing = await listExercises(ctx, { search: input.name, limit: 20 });
+    const match = existing.find((exercise) => exercise.name.toLowerCase() === input.name.toLowerCase());
+    if (match) return { result: match, summary: `${match.name} is already in the library` };
+    return db.$transaction(async (tx) => {
+      const exercise = await createCustomExercise(ctx, input, tx);
+      const summary = `Added ${exercise.name} to your exercise library`;
+      const actionId = await recordAction(tx, {
+        userId: ctx.userId, conversationId, tool: "add_custom_exercise", summary,
+        undo: undoPayload({ op: "soft_delete", table: "exercise", rows: [{ id: exercise.id, version: exercise.version }] }),
+      });
+      return { result: { id: exercise.id, name: exercise.name }, summary, actionId };
+    });
+  },
+});
+
+const saveWorkout = defineTool({
+  name: "save_workout_flow",
+  label: "Building a playable workout",
+  description: "Save one playable workout when the user asks for a timer, workout sequence or custom session. Keep the explicit times, reps and rests exactly. Use one step for a continuous activity. RestSec follows the preceding step and also applies between its sets. The tool returns a link to review and play.",
+  schema: flowSchema,
+  mutating: true,
+  async run(flow, { ctx, conversationId }) {
+    return db.$transaction(async (tx) => {
+      const workout = await saveWorkoutFlow(ctx, flow, tx);
+      const summary = `Saved ${workout.name} · ${plural(flow.steps.length, "step")}`;
+      const actionId = await recordAction(tx, {
+        userId: ctx.userId, conversationId, tool: "save_workout_flow", summary,
+        undo: undoPayload({ op: "soft_delete", table: "session_template", rows: [{ id: workout.id, version: 1 }] }),
+      });
+      return { result: { id: workout.id, name: workout.name, href: `/train/programme/templates/${workout.id}` }, summary, actionId };
+    });
   },
 });
 
@@ -489,6 +555,9 @@ export const TOOLS: readonly ToolDef[] = [
   endVacationTool,
   listVacationsTool,
   getSummary,
+  searchExercises,
+  addExercise,
+  saveWorkout,
 ];
 
 export const TOOL_BY_NAME: ReadonlyMap<string, ToolDef> = new Map(TOOLS.map((t) => [t.name, t]));

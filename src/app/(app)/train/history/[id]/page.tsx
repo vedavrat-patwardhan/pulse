@@ -9,6 +9,7 @@ import { formatDuration, formatKg, formatKm, formatPr, formatVolume, PR_LABEL, s
 import { KIND_LABEL, sessionHref } from "@/components/pulse/training/routes";
 import { NotFoundError } from "@/lib/errors";
 import { getAppCtx } from "@/lib/get-ctx";
+import { flowResultSchema, readFlow } from "@/modules/training/domain/flow";
 import { formatPace } from "@/modules/training/domain/run";
 import { getSession, getSessionSummary } from "@/modules/training";
 
@@ -40,6 +41,12 @@ async function Content({ params, searchParams }: { params: Params; searchParams:
   const justFinished = (Array.isArray(sp.done) ? sp.done[0] : sp.done) === "1" && session.status === "completed";
   const title = session.templateName ?? KIND_LABEL[session.kind] ?? "Session";
   const pace = summary.run?.pace;
+  const flow = readFlow(session.prescription);
+  const otherSteps = (flowResultSchema.array().safeParse(session.prescription?.flowResults).data ?? [])
+    .flatMap((result) => {
+      const step = flow?.steps[result.stepIndex];
+      return step && !step.exerciseId ? [{ ...result, name: step.name }] : [];
+    });
 
   return (
     <div className="py-4 md:py-6">
@@ -50,7 +57,7 @@ async function Content({ params, searchParams }: { params: Params; searchParams:
             <p className="font-display text-[22px]">Session saved</p>
             <p className="text-[14px] text-muted-foreground">
               {summary.prs.length > 0 ? `${summary.prs.length} new personal ${summary.prs.length === 1 ? "record" : "records"}. ` : ""}
-              {summary.activitySynced ? "Today's plan is updated." : "Today's activity couldn't be completed automatically; check it on Today."}
+              {session.activity ? (summary.activitySynced ? "Today’s plan is updated." : "Check the linked activity on Today.") : "Your workout is in training history."}
             </p>
           </div>
         )}
@@ -88,6 +95,18 @@ async function Content({ params, searchParams }: { params: Params; searchParams:
             {[session.run.environment, session.run.surface, session.run.runType?.replace("_", "-")].filter(Boolean).join(" · ")}
             {session.run.distanceM == null ? " · distance wasn't recorded" : ""}
           </p>
+        )}
+
+        {otherSteps.length > 0 && (
+          <section aria-labelledby="completed-flow-steps">
+            <h2 id="completed-flow-steps" className="font-display text-[22px]">Completed activities</h2>
+            <ol className="mt-3 divide-y divide-border border-y border-border">
+              {otherSteps.map((step) => <li key={`${step.stepIndex}:${step.setIndex}`} className="flex justify-between gap-3 py-2 text-sm">
+                <span>{step.name}</span>
+                <span className="text-muted-foreground">{step.reps != null ? `${step.reps} reps` : formatDuration(step.durationSec)}</span>
+              </li>)}
+            </ol>
+          </section>
         )}
 
         {session.exercises.some((e) => e.sets.length > 0) && (

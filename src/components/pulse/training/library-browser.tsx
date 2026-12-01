@@ -1,8 +1,8 @@
 "use client";
 
 import { Plus } from "lucide-react";
-import { useMemo, useState } from "react";
-import { createCustomExerciseAction, deleteCustomExerciseAction, updateCustomExerciseAction } from "@/app/(app)/train/actions";
+import { useEffect, useRef, useState } from "react";
+import { createCustomExerciseAction, deleteCustomExerciseAction, listExercisesAction, updateCustomExerciseAction } from "@/app/(app)/train/actions";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
 import { Input } from "@/components/input";
@@ -44,14 +44,41 @@ export function LibraryBrowser({ exercises }: { exercises: ExerciseView[] }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const { router } = useTrainAction();
 
-  const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return exercises.filter(
-      (e) =>
-        (!kind || e.kind === kind) &&
-        (!q || e.name.toLowerCase().includes(q) || e.primaryMuscles.some((m) => m.includes(q)) || (e.equipment ?? "").toLowerCase().includes(q)),
-    );
-  }, [exercises, query, kind]);
+  const [results, setResults] = useState<{ kind: string; query: string; items: ExerciseView[]; more: boolean } | null>(null);
+  const [failure, setFailure] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const filterVersion = useRef(0);
+  const q = query.trim();
+  const current = results?.kind === kind && results.query === q ? results : null;
+  const shown = current?.items ?? (!kind && !q ? exercises.slice(0, 50) : []);
+  const hasMore = current?.more ?? (!kind && !q && exercises.length > 50);
+  const loading = Boolean(!current && (kind || q) && !failure);
+
+  useEffect(() => {
+    if (!kind && !q && refresh === 0) return;
+    let obsolete = false;
+    const timer = window.setTimeout(async () => {
+      try {
+        const result = await listExercisesAction({ search: q, kind: (kind || undefined) as ExerciseView["kind"] | undefined, limit: 51 });
+        if (!obsolete && result.ok) {
+          setResults({ kind, query: q, items: result.data.slice(0, 50), more: result.data.length > 50 });
+          setFailure(false);
+        } else if (!obsolete) setFailure(true);
+      } catch {
+        if (!obsolete) setFailure(true);
+      }
+    }, 180);
+    return () => { obsolete = true; window.clearTimeout(timer); };
+  }, [kind, q, refresh]);
+
+  const more = async () => {
+    setLoadingMore(true);
+    const version = filterVersion.current;
+    const result = await run(() => listExercisesAction({ search: q, kind: (kind || undefined) as ExerciseView["kind"] | undefined, limit: 51, offset: shown.length }));
+    setLoadingMore(false);
+    if (result && version === filterVersion.current) setResults({ kind, query: q, items: [...shown, ...result.slice(0, 50)], more: result.length > 50 });
+  };
 
   const openEdit = (e: ExerciseView) => {
     setDetail(null);
@@ -83,6 +110,7 @@ export function LibraryBrowser({ exercises }: { exercises: ExerciseView[] }) {
     if (ok) {
       toast(form.mode === "create" ? "Exercise added" : "Exercise updated");
       setForm(null);
+      setRefresh((value) => value + 1);
       router.refresh();
     }
   };
@@ -94,6 +122,7 @@ export function LibraryBrowser({ exercises }: { exercises: ExerciseView[] }) {
       setDetail(null);
       setConfirmDelete(false);
       toast("Exercise deleted");
+      setRefresh((value) => value + 1);
       router.refresh();
     }
   };
@@ -103,18 +132,20 @@ export function LibraryBrowser({ exercises }: { exercises: ExerciseView[] }) {
   return (
     <div>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <SearchInput className="sm:max-w-sm sm:flex-1" placeholder="Search by name, muscle or equipment" shortcut={null} aria-label="Search exercises" onSearch={setQuery} />
+        <SearchInput className="sm:max-w-sm sm:flex-1" placeholder="Search by name, muscle or equipment" shortcut={null} aria-label="Search exercises" onSearch={(value) => { filterVersion.current += 1; setFailure(false); setQuery(value.slice(0, 80)); }} />
         <Button variant="secondary" className="min-h-11" icon={<Plus aria-hidden className="size-4" />} onClick={() => setForm({ mode: "create", values: EMPTY })}>New exercise</Button>
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Kind">
         {FILTERS.map((f) => (
-          <button key={f.value} type="button" aria-pressed={kind === f.value} onClick={() => setKind(f.value)} className={`min-h-9 rounded-full px-3 text-[13px] ${kind === f.value ? "bg-primary text-primary-foreground" : "border border-border text-muted-foreground hover:bg-accent"}`}>
+          <button key={f.value} type="button" aria-pressed={kind === f.value} onClick={() => { if (kind !== f.value) filterVersion.current += 1; setFailure(false); setKind(f.value); }} className={`min-h-9 rounded-full px-3 text-[13px] ${kind === f.value ? "bg-primary text-primary-foreground" : "border border-border text-muted-foreground hover:bg-accent"}`}>
             {f.label}
           </button>
         ))}
       </div>
-      <p className="mt-4 text-[13px] text-muted-foreground" aria-live="polite">{shown.length} {shown.length === 1 ? "exercise" : "exercises"}</p>
-      {shown.length === 0 ? (
+      <p className="mt-4 text-[13px] text-muted-foreground" aria-live="polite">{loading ? "Searching…" : `${shown.length}${hasMore ? "+" : ""} ${shown.length === 1 ? "exercise" : "exercises"}`}</p>
+      {failure ? (
+        <p role="alert" className="mt-3 text-sm text-muted-foreground">The library couldn’t load. <button type="button" className="underline" onClick={() => setRefresh((value) => value + 1)}>Try again</button></p>
+      ) : loading ? null : shown.length === 0 ? (
         <p className="mt-6 text-[14px] text-muted-foreground">No exercises match. Try another search, or create your own.</p>
       ) : (
         <ul className="mt-2 divide-y divide-border border-y border-border">
@@ -131,6 +162,8 @@ export function LibraryBrowser({ exercises }: { exercises: ExerciseView[] }) {
           ))}
         </ul>
       )}
+
+      {hasMore && <Button className="mt-3" loading={loadingMore} variant="outline" onClick={() => void more()}>Show more exercises</Button>}
 
       <Sheet open={detail != null} onOpenChange={(o) => !o && setDetail(null)} title={detail?.name ?? ""} description={detail ? [kindLabel(detail.kind), detail.isUnilateral ? "one side at a time" : null].filter(Boolean).join(" · ") : undefined} width={440}
         footer={detail?.isCustom ? (

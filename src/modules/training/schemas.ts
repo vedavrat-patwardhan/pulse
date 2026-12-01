@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { atSchema } from "@/lib/at";
 import { localDateSchema } from "@/lib/local-date";
+import { flowResultSchema } from "./domain/flow";
 
 const uuid = z.uuid();
 const baseVersion = z.number().int().min(1);
@@ -18,6 +19,7 @@ export const listExercisesSchema = z.object({
   muscle: text(60).optional(),
   search: text(80).optional(),
   limit: z.number().int().min(1).max(500).default(300),
+  offset: z.number().int().min(0).max(100_000).default(0),
 });
 export type ListExercisesInput = z.input<typeof listExercisesSchema>;
 
@@ -187,6 +189,8 @@ export const finishSessionSchema = sessionRefSchema.extend({
   discomfortNote: text(500).nullable().optional(),
   run: runSchema.optional(),
   intervals: z.array(intervalSchema).max(200).optional(),
+  flowResults: z.array(flowResultSchema).max(60).optional(),
+  flowActiveSec: z.number().int().min(0).max(86_400).optional(),
 });
 export type FinishSessionInput = z.input<typeof finishSessionSchema>;
 

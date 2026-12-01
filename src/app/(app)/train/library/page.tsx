@@ -10,7 +10,7 @@ export const metadata: Metadata = { title: "Exercise library" };
 
 async function LibraryContent() {
   const ctx = await getAppCtx();
-  const exercises = await listExercises(ctx, { limit: 500 });
+  const exercises = await listExercises(ctx, { limit: 51 });
   return (
     <div className="py-4 md:py-6">
       <TrainHeader title="Library" tab="library" description="Exercises, yoga poses, mobility and gentle breathing practices" />

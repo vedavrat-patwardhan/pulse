@@ -1,18 +1,18 @@
-/** Tiny safe markdown tokenizer for Tempo answers: paragraphs, line breaks, - / * / 1. lists, **bold**. No HTML, no links. */
+/** Tiny safe markdown tokenizer for Tempo answers: paragraphs, line breaks, - / * / 1. lists, **bold** and allowlisted training links. No HTML. */
 
-export type Inline = { text: string; bold: boolean };
+export type Inline = { text: string; bold: boolean; href?: string };
 export type Block =
   | { type: "paragraph"; lines: Inline[][] }
   | { type: "ul" | "ol"; items: Inline[][] };
 
-/** `**bold**` spans; an unclosed `**` (mid-stream) stays literal text. */
+/** Unclosed emphasis and links stay as literal text while streaming. */
 export function parseInline(text: string): Inline[] {
   const out: Inline[] = [];
-  const re = /\*\*(.+?)\*\*/g;
+  const re = /\*\*(.+?)\*\*|\[([^\]\n]+)\]\((\/train\/(?:coach(?:#(?:profile|build|log))?|programme\/templates\/[\da-fA-F]{8}(?:-[\da-fA-F]{4}){3}-[\da-fA-F]{12}))\)/g;
   let last = 0;
   for (let m = re.exec(text); m; m = re.exec(text)) {
     if (m.index > last) out.push({ text: text.slice(last, m.index), bold: false });
-    out.push({ text: m[1], bold: true });
+    out.push(m[3] ? { text: m[2], bold: false, href: m[3] } : { text: m[1], bold: true });
     last = m.index + m[0].length;
   }
   if (last < text.length) out.push({ text: text.slice(last), bold: false });

@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
+import { FlowSteps, WorkoutStartButton } from "@/components/pulse/training/coach-ui";
+import { readFlow } from "@/modules/training/domain/flow";
+import { todayIn } from "@/lib/time";
 import { TemplateEditor } from "@/components/pulse/training/template-editor";
 import { TrainHeader } from "@/components/pulse/training/train-header";
 import { TrainSkeleton } from "@/components/pulse/training/train-skeletons";
@@ -20,15 +23,16 @@ async function Content({ params }: { params: Promise<{ id: string }> }) {
     if (err instanceof NotFoundError) notFound();
     throw err;
   }
+  const flow = readFlow(template.prescription);
   return (
     <div className="py-4 md:py-6">
       <TrainHeader
         title={template.name}
-        description={template.kind === "gym" ? "Sets, reps, rest and effort for each exercise" : "Session details"}
-        breadcrumbs={[{ label: "Programme", href: "/train/programme" }]}
+        description={!flow && template.kind === "gym" ? "Sets, reps, rest and effort for each exercise" : "Session details"}
+        breadcrumbs={[flow ? { label: "Trainer", href: "/train/coach" } : { label: "Programme", href: "/train/programme" }]}
       />
       <div className="mt-6 max-w-3xl">
-        <TemplateEditor initial={template} />
+        {flow ? <div className="space-y-4"><FlowSteps flow={flow} /><WorkoutStartButton id={template.id} kind={flow.kind} date={todayIn(ctx.tz)} /></div> : <TemplateEditor initial={template} />}
       </div>
     </div>
   );

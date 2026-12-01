@@ -1,3 +1,7 @@
+import { readFlow, workoutTitle, logWorkoutSchema, type FlowResult, type WorkoutLogInput } from "../domain/flow";
+import { requireExercises } from "./exercises";
+import { getPlanForDate } from "./programme";
+import { plannedToInstant } from "@/lib/time";
 import { uuidv7 } from "uuidv7";
 import { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
@@ -228,7 +232,7 @@ type ResolvedTemplate = { id: string; prescription: Json | null; weekNumber: num
 
 /** Template + that week's prescription for a kind on a date: scheduled first, then any plan template of that kind. */
 async function resolveTemplateFor(ctx: Ctx, localDate: string, kind: string): Promise<ResolvedTemplate | null> {
-  const plan = await db.trainingPlan.findFirst({ where: { userId: ctx.userId, status: "active", deletedAt: null } });
+  const plan = await getPlanForDate(ctx, localDate);
   if (!plan) return null;
   const weekNumber = weekNumberOn(fromDbDate(plan.startDate), localDate, plan.weeks);
   const dow = toDbDate(localDate).getUTCDay();
@@ -239,24 +243,17 @@ async function resolveTemplateFor(ctx: Ctx, localDate: string, kind: string): Pr
       })
     : null;
   const live = (week?.sessions ?? []).filter((s) => !s.sessionTemplate.deletedAt && s.sessionTemplate.kind === kind);
-  const scheduled = live.find((s) => s.dayOfWeek === dow) ?? live[0];
+  const scheduled = live.find((s) => s.dayOfWeek === dow) ?? live.find((s) => !readFlow(s.sessionTemplate.prescription));
   if (scheduled) {
     return { id: scheduled.sessionTemplateId, prescription: parseJson(scheduled.prescription) ?? parseJson(scheduled.sessionTemplate.prescription), weekNumber, planId: plan.id };
   }
   if (kind === "gym") return null;
   const t = await db.sessionTemplate.findFirst({ where: { userId: ctx.userId, planId: plan.id, kind: kind as never, deletedAt: null }, orderBy: { createdAt: "asc" } });
-  return t ? { id: t.id, prescription: parseJson(t.prescription), weekNumber, planId: plan.id } : null;
+  return t && !readFlow(t.prescription) ? { id: t.id, prescription: parseJson(t.prescription), weekNumber, planId: plan.id } : null;
 }
 
-async function createSession(ctx: Ctx, input: ReturnType<typeof startSessionSchema.parse>, resolved: ResolvedTemplate | null) {
+async function createSession(ctx: Ctx, input: ReturnType<typeof startSessionSchema.parse>, resolved: ResolvedTemplate | null): Promise<{ id: string; created: boolean }> {
   const now = new Date();
-  const plan = resolved?.planId
-    ? { id: resolved.planId, weekNumber: resolved.weekNumber }
-    : await (async () => {
-        const p = await db.trainingPlan.findFirst({ where: { userId: ctx.userId, status: "active", deletedAt: null } });
-        return p ? { id: p.id, weekNumber: weekNumberOn(fromDbDate(p.startDate), input.localDate, p.weeks) } : null;
-      })();
-
   const template = input.sessionTemplateId
     ? await db.sessionTemplate.findFirst({
         where: { id: input.sessionTemplateId, userId: ctx.userId, deletedAt: null },
@@ -266,6 +263,10 @@ async function createSession(ctx: Ctx, input: ReturnType<typeof startSessionSche
   if (input.sessionTemplateId && !template) throw new NotFoundError("SessionTemplate");
   if (template && template.kind !== input.kind) throw new InvalidInputError("That template is for a different kind of session.");
 
+  const trainingPlanId = resolved?.planId ?? template?.planId;
+  const plan = trainingPlanId
+    ? await db.trainingPlan.findFirst({ where: { id: trainingPlanId, userId: ctx.userId, deletedAt: null } })
+    : template ? null : await getPlanForDate(ctx, input.localDate);
   const basePrescription = resolved?.prescription ?? parseJson(template?.prescription) ?? null;
   let prescription: Json | null = basePrescription;
   if (template && Array.isArray(basePrescription?.steps)) {
@@ -286,15 +287,25 @@ async function createSession(ctx: Ctx, input: ReturnType<typeof startSessionSche
   const volumeFactor = typeof prescription?.volumeFactor === "number" ? (prescription.volumeFactor as number) : null;
 
   try {
-    await db.$transaction(
+    return await db.$transaction(
       async (tx) => {
+        if (template && !input.plannedActivityId && readFlow(prescription)) {
+          const key = `${ctx.userId}:workout:${template.id}`;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
+          const open = await tx.trainingSession.findFirst({
+            where: { userId: ctx.userId, sessionTemplateId: template.id, deletedAt: null, status: "in_progress" },
+            select: { id: true },
+          });
+          if (open) return { id: open.id, created: false };
+        }
+
         await tx.trainingSession.create({
           data: {
             id: input.id,
             userId: ctx.userId,
             sessionTemplateId: template?.id ?? null,
             planId: plan?.id ?? null,
-            weekNumber: plan?.weekNumber ?? null,
+            weekNumber: plan ? weekNumberOn(fromDbDate(plan.startDate), input.localDate, plan.weeks) : null,
             kind: input.kind,
             localDate: toDbDate(input.localDate),
             startedAt: now,
@@ -330,14 +341,14 @@ async function createSession(ctx: Ctx, input: ReturnType<typeof startSessionSche
             data: { trainingSessionId: input.id },
           });
         }
+        return { id: input.id, created: true };
       },
       { timeout: 20_000, maxWait: 10_000 },
     );
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return false; // concurrent start with the same id
+    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") return { id: input.id, created: false }; // concurrent start with the same id
     throw err;
   }
-  return true;
 }
 
 function parseRunType(prescription: Json | null): "easy" | "run_walk" | "tempo" | "long" | "recovery" | null {
@@ -374,12 +385,12 @@ export async function startSession(ctx: Ctx, rawInput: StartSessionInput): Promi
     const scheduled = await resolveTemplateFor(ctx, input.localDate, input.kind);
     resolved = scheduled?.id === input.sessionTemplateId ? scheduled : null;
   }
-  const created = await createSession(ctx, input, resolved);
+  const { id, created } = await createSession(ctx, input, resolved);
 
   if (created && input.plannedActivityId) {
-    await syncActivity(ctx, input.id, (a) => (a.status === "upcoming" ? startActivity(ctx, { id: a.id, baseVersion: a.version }) : null));
+    await syncActivity(ctx, id, (a) => (a.status === "upcoming" ? startActivity(ctx, { id: a.id, baseVersion: a.version }) : null));
   }
-  const row = await db.trainingSession.findFirstOrThrow({ where: { id: input.id, userId: ctx.userId }, select: { id: true, kind: true, status: true } });
+  const row = await db.trainingSession.findFirstOrThrow({ where: { id, userId: ctx.userId }, select: { id: true, kind: true, status: true } });
   return { ...row, created };
 }
 
@@ -491,7 +502,7 @@ export async function getSession(ctx: Ctx, rawId: string): Promise<SessionView> 
     notes: s.notes,
     discomfortNote: s.discomfortNote,
     templateId: s.sessionTemplateId,
-    templateName: s.sessionTemplate?.name ?? null,
+    templateName: workoutTitle(s.prescription) ?? s.sessionTemplate?.name ?? null,
     weekNumber: s.weekNumber,
     prescription,
     steps,
@@ -815,6 +826,72 @@ async function materialisePRs(tx: Tx, userId: string, sessionId: string, endedAt
   }
 }
 
+async function writeWorkoutSets(
+  tx: Tx,
+  userId: string,
+  sessionId: string,
+  endedAt: Date,
+  entries: { exerciseId: string; sets: Pick<FlowResult, "reps" | "weightKg" | "durationSec">[] }[],
+) {
+  const exercises = entries.map((entry, order) => ({ id: uuidv7(), userId, sessionId, exerciseId: entry.exerciseId, order }));
+  if (!exercises.length) return;
+  await tx.sessionExercise.createMany({ data: exercises });
+  await tx.exerciseSet.createMany({
+    data: entries.flatMap(({ sets }, order) => sets.map((values, setIndex) => ({
+      id: uuidv7(), userId, sessionExerciseId: exercises[order].id, setIndex, completedAt: endedAt, ...values,
+    }))),
+  });
+}
+
+export async function logCompletedWorkout(ctx: Ctx, raw: WorkoutLogInput, now = new Date()) {
+  const input = logWorkoutSchema.parse(raw);
+  const startedAt = plannedToInstant(input.date, input.startMinute, ctx.tz);
+  const durationSec = input.durationMin * 60;
+  const endedAt = new Date(startedAt.getTime() + durationSec * 1000);
+  if (endedAt > now) throw new InvalidInputError("Choose a workout that has already finished.");
+  await requireExercises(ctx, input.exercises.map((exercise) => exercise.exerciseId));
+  return db.$transaction(async (tx) => {
+    const inserted = await tx.trainingSession.createMany({
+      data: [{
+        id: input.id, userId: ctx.userId, kind: input.kind, status: "completed",
+        localDate: toDbDate(input.date), startedAt, endedAt, durationSec, rpe: input.rpe,
+        distanceM: input.kind === "run" ? input.distanceM : null,
+        notes: input.notes || null, prescription: { workoutTitle: input.name },
+      }],
+      skipDuplicates: true,
+    });
+    if (inserted.count) {
+      await writeWorkoutSets(tx, ctx.userId, input.id, endedAt, input.exercises.map(({ exerciseId, sets, ...values }) => ({
+        exerciseId, sets: Array.from({ length: sets }, () => values),
+      })));
+      await materialisePRs(tx, ctx.userId, input.id, endedAt);
+    }
+    const row = await tx.trainingSession.findFirst({
+      where: { id: input.id, userId: ctx.userId, status: "completed", deletedAt: null },
+      select: { id: true, version: true, prescription: true },
+    });
+    if (!row || workoutTitle(row.prescription) !== input.name) throw new NotFoundError("Training session");
+    return { id: row.id, version: row.version, name: input.name };
+  });
+}
+
+export async function listWorkoutsForDay(ctx: Ctx, date: string) {
+  const rows = await db.trainingSession.findMany({
+    where: {
+      userId: ctx.userId, localDate: toDbDate(date), status: "completed", deletedAt: null,
+      plannedActivities: { none: { deletedAt: null } },
+    },
+    orderBy: { startedAt: "asc" },
+    select: {
+      id: true, kind: true, startedAt: true, endedAt: true, durationSec: true, prescription: true,
+      sessionTemplate: { select: { name: true } },
+    },
+  });
+  return rows.map(({ prescription, sessionTemplate, ...session }) => ({
+    ...session, name: workoutTitle(prescription) ?? sessionTemplate?.name ?? null,
+  }));
+}
+
 /** Completes the session: records the outcome and PRs, then completes the linked activity. */
 export async function finishSession(ctx: Ctx, rawInput: FinishSessionInput): Promise<SessionSummary> {
   const input = finishSessionSchema.parse(rawInput);
@@ -827,7 +904,17 @@ export async function finishSession(ctx: Ctx, rawInput: FinishSessionInput): Pro
   const state = stateOf(s);
   const patch = transitionSession("finish", state, now);
   const ended = { ...state, ...patch };
-  const activeSec = activeSeconds(ended, now);
+  const flow = readFlow(s.prescription);
+  const elapsedSec = activeSeconds(ended, now);
+  const activeSec = flow && input.flowActiveSec != null ? Math.min(input.flowActiveSec, elapsedSec) : elapsedSec;
+  const flowResults = input.flowResults ?? [];
+  const seen = new Set<string>();
+  for (const result of flowResults) {
+    const step = flow?.steps[result.stepIndex];
+    const key = `${result.stepIndex}:${result.setIndex}`;
+    if (!step || result.setIndex >= step.sets || seen.has(key)) throw new InvalidInputError("Invalid workout step result.");
+    seen.add(key);
+  }
   const run = s.kind === "run" ? input.run : undefined;
 
   await db.$transaction(
@@ -838,7 +925,9 @@ export async function finishSession(ctx: Ctx, rawInput: FinishSessionInput): Pro
           status: "completed",
           endedAt: patch.endedAt ?? now,
           pausedMs: patch.pausedMs ?? s.pausedMs,
-          prescription: withPaused(s.prescription, null),
+          prescription: flow
+            ? json({ ...publicPrescription(s.prescription), flowResults })
+            : withPaused(s.prescription, null),
           rpe: input.rpe ?? null,
           notes: input.notes || null,
           discomfortNote: (run?.discomfortNote || input.discomfortNote || null) ?? null,
@@ -867,6 +956,13 @@ export async function finishSession(ctx: Ctx, rawInput: FinishSessionInput): Pro
             })),
           });
         }
+      }
+      if (flow) {
+        await writeWorkoutSets(tx, ctx.userId, s.id, patch.endedAt ?? now, flow.steps.flatMap((step, stepIndex) => {
+          const sets = flowResults.filter((result) => result.stepIndex === stepIndex)
+            .map(({ reps, weightKg, durationSec }) => ({ reps, weightKg, durationSec }));
+          return step.exerciseId && sets.length ? [{ exerciseId: step.exerciseId, sets }] : [];
+        }));
       }
       await materialisePRs(tx, ctx.userId, s.id, patch.endedAt ?? now);
     },
@@ -913,7 +1009,7 @@ export async function getSessionSummary(ctx: Ctx, rawId: string): Promise<Sessio
   return {
     sessionId: s.id,
     kind: s.kind,
-    templateName: s.sessionTemplate?.name ?? null,
+    templateName: workoutTitle(s.prescription) ?? s.sessionTemplate?.name ?? null,
     localDate: fromDbDate(s.localDate),
     durationSec: duration,
     volumeKg: sessionVolume(working),
@@ -975,7 +1071,7 @@ export async function listHistory(ctx: Ctx, rawInput: ListHistoryInput = {}): Pr
       status: s.status,
       localDate: fromDbDate(s.localDate),
       startedAt: s.startedAt.toISOString(),
-      templateName: s.sessionTemplate?.name ?? null,
+      templateName: workoutTitle(s.prescription) ?? s.sessionTemplate?.name ?? null,
       durationSec: s.durationSec,
       volumeKg: sessionVolume(sets),
       setCount: sets.length,

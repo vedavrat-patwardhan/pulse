@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -16,6 +17,11 @@ import { getCheckIn, getPainWarnings } from "@/modules/recovery";
 import { getSleepRange } from "@/modules/sleep";
 import { getStepsRange } from "@/modules/steps";
 import { getActiveSession, getScheduledSession } from "@/modules/training";
+import { listWorkoutsForDay } from "@/modules/training/application/sessions";
+import { readFlow } from "@/modules/training/domain/flow";
+import { WorkoutStartButton } from "@/components/pulse/training/coach-ui";
+import { KIND_LABEL, sessionHref } from "@/components/pulse/training/routes";
+import { formatDuration } from "@/components/pulse/training/format";
 import type { Loaded, TodayExtras } from "@/components/pulse/today/today-model";
 
 export const metadata: Metadata = { title: "Today", robots: { index: false, follow: false } };
@@ -44,7 +50,8 @@ async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
   const date = isLocalDate(requested) ? requested : today;
   const weekStart = weekStartOf(date);
 
-  const [day, week, nutrition, checkIn, sleep, steps, pain, training] = await Promise.all([
+  const scheduledRequest = getScheduledSession(ctx, date);
+  const [day, week, nutrition, checkIn, sleep, steps, pain, training, workouts, scheduled] = await Promise.all([
     getDay(ctx, date),
     getWeek(ctx, weekStart),
     settle("nutrition", async () => {
@@ -78,13 +85,18 @@ async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
     }),
     settle("pain warnings", () => getPainWarnings(ctx)),
     settle("training", async () => {
-      const [active, scheduled] = await Promise.all([getActiveSession(ctx), getScheduledSession(ctx, date)]);
+      const [active, scheduled] = await Promise.all([getActiveSession(ctx), scheduledRequest]);
       return {
         active: active ? { id: active.id, kind: active.kind } : null,
         runGuardMessage: scheduled?.runGuard?.message ?? null,
       };
     }),
+    settle("workout history", () => listWorkoutsForDay(ctx, date)),
+    settle("training schedule", () => scheduledRequest),
   ]);
+  const plan = scheduled.ok ? scheduled.data : null;
+  const flow = readFlow(plan?.template.prescription);
+  const clock = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit", timeZone: ctx.tz });
   const extras: TodayExtras = { nutrition, checkIn, sleep, steps, pain, training };
   // Only days that already have a plan carry a figure; the viewed day is overridden live on the client.
   const weekPct = week.map((d) => (d.plan ? summarizeDay(d.activities, 0, { onVacation: d.onVacation }).completionPct : null));
@@ -112,6 +124,31 @@ async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
           vacation={day.vacation}
         />
       </div>
+      <section className="mt-6 space-y-3 rounded-xl border border-border bg-card p-4" aria-labelledby="workouts-heading">
+        <div className="flex items-center justify-between gap-3">
+          <h2 id="workouts-heading" className="font-display text-xl">Workouts</h2>
+          {date <= today && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline" href={`/train/coach?date=${date}#log`}>Log workout or water</Link>}
+        </div>
+        {plan && flow && !plan.session && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div><p className="font-medium">{flow.name}</p><p className="text-sm text-muted-foreground">{plan.summary}</p></div>
+            {date === today && <WorkoutStartButton id={plan.template.id} kind={flow.kind} date={date} />}
+          </div>
+        )}
+        {plan?.session?.status === "in_progress" && flow && <Link href={sessionHref(flow.kind, plan.session.id)} className="text-sm font-medium text-primary hover:underline">Resume {flow.name}</Link>}
+        {workouts.ok && workouts.data.length > 0 && (
+          <ul className="divide-y divide-border">
+            {workouts.data.map((workout) => (
+              <li key={workout.id}>
+                <Link href={`/train/history/${workout.id}`} className="block py-2 text-sm hover:underline">
+                  <span className="block font-medium">{workout.name ?? KIND_LABEL[workout.kind]}</span>
+                  <span className="text-muted-foreground">{clock.format(workout.startedAt)}{workout.endedAt ? `–${clock.format(workout.endedAt)}` : ""} · {formatDuration(workout.durationSec)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

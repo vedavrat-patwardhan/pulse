@@ -20,9 +20,13 @@ describe("tempo markdown", () => {
     expect(b[1].type === "ul" && b[1].items.map(flat)).toEqual(["2 roti", "1 katori dal"]);
     expect(b[2].type === "ol" && b[2].items.map(flat)).toEqual(["first", "second"]);
   });
-  it("never produces HTML or links: markup stays literal text", () => {
+  it("keeps HTML and external links as literal text", () => {
     const b = parseMarkdown("<script>alert(1)</script> [x](http://e.com)");
     expect(b[0].type === "paragraph" && flat(b[0].lines[0])).toBe("<script>alert(1)</script> [x](http://e.com)");
+  });
+  it("renders training links and keeps arbitrary internal destinations as text", () => {
+    expect(parseInline("[Open trainer](/train/coach#profile)")).toEqual([{ text: "Open trainer", bold: false, href: "/train/coach#profile" }]);
+    expect(parseInline("[Open](/train/coach/../../me)")).toEqual([{ text: "[Open](/train/coach/../../me)", bold: false }]);
   });
   it("is stable on partial streamed text", () => {
     expect(() => ["", "-", "- ", "- **", "1.", "**a"].forEach(parseMarkdown)).not.toThrow();

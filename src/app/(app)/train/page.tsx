@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { Badge } from "@/components/badge";
+import { readFlow } from "@/modules/training/domain/flow";
 import { StartProgrammeCard } from "@/components/pulse/training/start-programme-card";
 import { TodaySessionCard, type TodayCardData } from "@/components/pulse/training/today-session-card";
 import { TrainHeader } from "@/components/pulse/training/train-header";
@@ -9,16 +10,10 @@ import { TrainSkeleton } from "@/components/pulse/training/train-skeletons";
 import { formatDuration, formatVolume, shortDate, weekdayName } from "@/components/pulse/training/format";
 import { KIND_LABEL, sessionHref } from "@/components/pulse/training/routes";
 import { getAppCtx } from "@/lib/get-ctx";
-import { addDays, weekdayOf } from "@/lib/local-date";
 import { todayIn } from "@/lib/time";
 import { getActivePlan, getActiveSession, getProgrammeWeek, getScheduledSession, listHistory } from "@/modules/training";
 
 export const metadata: Metadata = { title: "Train" };
-
-function nextMonday(today: string): string {
-  const wd = weekdayOf(today);
-  return wd === 1 ? today : addDays(today, (8 - wd) % 7);
-}
 
 async function TrainContent() {
   const ctx = await getAppCtx();
@@ -41,7 +36,7 @@ async function TrainContent() {
           name: scheduled.template.name,
           kind: scheduled.template.kind,
           targetDurationMin: scheduled.template.targetDurationMin,
-          exerciseCount: scheduled.template.exercises.length || (Array.isArray(scheduled.template.prescription?.steps) ? (scheduled.template.prescription.steps as unknown[]).length : 0),
+          exerciseCount: readFlow(scheduled.template.prescription) ? 0 : (scheduled.template.exercises.length || (Array.isArray(scheduled.template.prescription?.steps) ? (scheduled.template.prescription.steps as unknown[]).length : 0)),
           weekNumber: scheduled.weekNumber,
           weeks: plan?.weeks ?? 16,
           isDeload: scheduled.isDeload,
@@ -60,8 +55,17 @@ async function TrainContent() {
       />
       <div className="mt-6 space-y-8">
         <TodaySessionCard data={card} />
+        <section aria-labelledby="trainer-heading" className="rounded-xl border border-border bg-card p-5">
+          <h2 id="trainer-heading" className="font-display text-[22px]">Tempo trainer</h2>
+          <p className="mt-1 text-sm text-muted-foreground">Draft a week around your goals, build a timed session or log a workout you already did.</p>
+          <div className="mt-3 flex flex-wrap gap-3 text-sm font-medium text-primary">
+            <Link className="inline-flex min-h-11 items-center hover:underline" href="/train/coach#profile">Plan my training</Link>
+            <Link className="inline-flex min-h-11 items-center hover:underline" href="/train/coach#build">Build a workout</Link>
+            <Link className="inline-flex min-h-11 items-center hover:underline" href="/train/coach#log">Log activity</Link>
+          </div>
+        </section>
 
-        {!plan && <StartProgrammeCard defaultStart={nextMonday(today)} />}
+        {(!plan || plan.state === "finished") && <StartProgrammeCard defaultStart={today} />}
 
         {week && (
           <section aria-labelledby="week-heading">

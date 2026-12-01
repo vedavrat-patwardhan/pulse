@@ -33,6 +33,8 @@ function softModel(tx: Tx, table: SoftTable): Updater {
     meal_entry: tx.mealEntry,
     water_log: tx.waterLog,
     vacation: tx.vacation,
+    exercise: tx.exercise,
+    session_template: tx.sessionTemplate,
   };
   return models[table] as unknown as Updater;
 }
@@ -43,6 +45,8 @@ const ENTITY: Record<SoftTable, string> = {
   meal_entry: "meal_entry",
   water_log: "water_log",
   vacation: "vacation",
+  exercise: "exercise",
+  session_template: "session_template",
 };
 
 async function applyOp(tx: Tx, userId: string, op: UndoOp, actionId: string, now: Date): Promise<void> {

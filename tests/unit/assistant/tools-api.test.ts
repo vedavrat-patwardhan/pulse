@@ -8,7 +8,7 @@ describe("tool definitions", () => {
     const tools = apiTools();
     expect(tools.map((t) => t.name)).toEqual([
       "get_today", "get_routines", "update_routine_item", "remove_routine_items", "add_routine_item", "search_foods",
-      "log_meal", "log_water", "start_vacation", "end_vacation", "list_vacations", "get_summary",
+      "log_meal", "log_water", "start_vacation", "end_vacation", "list_vacations", "get_summary", "search_exercises", "add_custom_exercise", "save_workout_flow",
     ]);
     for (const t of tools) {
       expect(t.strict).toBe(true);

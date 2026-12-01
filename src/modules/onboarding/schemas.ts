@@ -19,6 +19,11 @@ export const lifestyleSchema = z.object({
   stepsTypical: int(0, 100_000),
   preferredWorkoutTime: text(40),
   maxTrainingMin: int(0, 600),
+  pushups: int(0, 200),
+  pullups: int(0, 100),
+  easyCardioMin: int(0, 240),
+  trainingAvailability: text(500),
+  trainingEquipment: text(300),
 });
 
 export const profileStepSchema = z.object({

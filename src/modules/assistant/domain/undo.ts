@@ -5,7 +5,7 @@ import { z } from "zod";
 // the undo refuses instead of overwriting the newer edit.
 
 /** Tables whose rows have `deletedAt` + `version` and can be soft-deleted / restored. */
-export const SOFT_TABLES = ["routine_item", "planned_activity", "meal_entry", "water_log", "vacation"] as const;
+export const SOFT_TABLES = ["routine_item", "planned_activity", "meal_entry", "water_log", "vacation", "exercise", "session_template"] as const;
 export type SoftTable = (typeof SOFT_TABLES)[number];
 
 const version = z.number().int().min(1);

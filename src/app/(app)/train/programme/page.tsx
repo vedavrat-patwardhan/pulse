@@ -8,7 +8,6 @@ import { TrainSkeleton } from "@/components/pulse/training/train-skeletons";
 import { formatDuration, shortDate, weekdayName } from "@/components/pulse/training/format";
 import { KIND_LABEL } from "@/components/pulse/training/routes";
 import { getAppCtx } from "@/lib/get-ctx";
-import { addDays, weekdayOf } from "@/lib/local-date";
 import { todayIn } from "@/lib/time";
 import { getActivePlan, getProgrammeWeek } from "@/modules/training";
 
@@ -22,12 +21,12 @@ async function ProgrammeContent({ searchParams }: { searchParams: SearchParams }
   const plan = await getActivePlan(ctx);
   if (!plan) {
     const today = todayIn(ctx.tz);
-    const wd = weekdayOf(today);
     return (
       <div className="py-4 md:py-6">
         <TrainHeader title="Programme" tab="programme" description="Your training plan" />
         <div className="mt-6">
-          <StartProgrammeCard defaultStart={wd === 1 ? today : addDays(today, (8 - wd) % 7)} />
+          <Link href="/train/coach#profile" className="mb-4 inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">Create a personalised programme</Link>
+          <StartProgrammeCard defaultStart={today} />
         </div>
       </div>
     );
@@ -42,7 +41,8 @@ async function ProgrammeContent({ searchParams }: { searchParams: SearchParams }
     <div className="py-4 md:py-6">
       <TrainHeader title="Programme" tab="programme" description={`${plan.name} · starts ${shortDate(plan.startDate)}`} />
       <div className="mt-6 space-y-8">
-        <section aria-labelledby="phases">
+        <Link href="/train/coach#profile" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">{plan.state === "finished" ? "Plan a new training week" : "Adjust with Tempo"}</Link>
+        {plan.phases.length > 0 && <section aria-labelledby="phases">
           <h2 id="phases" className="sr-only">Phases</h2>
           <ol className="grid gap-px overflow-hidden rounded-[10px] border border-border bg-border sm:grid-cols-4">
             {plan.phases.map((p) => {
@@ -56,7 +56,7 @@ async function ProgrammeContent({ searchParams }: { searchParams: SearchParams }
               );
             })}
           </ol>
-        </section>
+        </section>}
 
         <nav aria-label="Week" className="-mx-4 overflow-x-auto px-4">
           <ul className="flex gap-1.5">
@@ -97,12 +97,12 @@ async function ProgrammeContent({ searchParams }: { searchParams: SearchParams }
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-[15px]">{d.template?.name ?? "Nothing planned"}</p>
                   <p className="truncate text-[13px] text-muted-foreground">
-                    {d.template ? [KIND_LABEL[d.template.kind], d.summary, d.template.targetDurationMin ? formatDuration(d.template.targetDurationMin * 60) : null, d.template.exerciseCount ? `${d.template.exerciseCount} exercises` : null].filter(Boolean).join(" · ") : ""}
+                    {d.template ? [KIND_LABEL[d.template.kind], d.summary, d.template.targetDurationMin ? formatDuration(d.template.targetDurationMin * 60) : null, d.template.exerciseCount && !d.template.isFlow ? `${d.template.exerciseCount} exercises` : null].filter(Boolean).join(" · ") : ""}
                   </p>
                 </div>
                 {d.template && d.template.kind !== "rest" && (
                   <Link href={`/train/programme/templates/${d.template.id}`} className="inline-flex min-h-11 items-center px-2 text-[14px] text-muted-foreground underline-offset-4 hover:underline">
-                    {d.template.kind === "gym" ? "Edit" : "View"}
+                    {d.template.kind === "gym" && !d.template.isFlow ? "Edit" : "View"}
                   </Link>
                 )}
               </li>

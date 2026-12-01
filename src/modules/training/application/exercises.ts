@@ -44,12 +44,13 @@ export async function listExercises(ctx: Ctx, rawInput: ListExercisesInput = {})
     clauses.push({ OR: [{ primaryMuscles: { has: m } }, { secondaryMuscles: { has: m } }] });
   }
   if (input.search) {
-    clauses.push({ OR: [{ name: { contains: input.search, mode: "insensitive" } }, { equipment: { contains: input.search, mode: "insensitive" } }] });
+    clauses.push({ OR: [{ name: { contains: input.search, mode: "insensitive" } }, { equipment: { contains: input.search, mode: "insensitive" } }, { primaryMuscles: { has: input.search.toLowerCase() } }, { secondaryMuscles: { has: input.search.toLowerCase() } }] });
   }
   const rows = await db.exercise.findMany({
     where: { AND: clauses },
     select: SELECT,
-    orderBy: [{ name: "asc" }],
+    orderBy: [{ name: "asc" }, { id: "asc" }],
+    skip: input.offset,
     take: input.limit,
   });
   return rows.map(toExerciseView);
@@ -65,9 +66,9 @@ export async function getExercise(ctx: Ctx, rawId: string): Promise<ExerciseView
   return toExerciseView(row);
 }
 
-export async function createCustomExercise(ctx: Ctx, rawInput: CreateCustomExerciseInput): Promise<ExerciseView> {
+export async function createCustomExercise(ctx: Ctx, rawInput: CreateCustomExerciseInput, client: Prisma.TransactionClient = db): Promise<ExerciseView> {
   const input = createCustomExerciseSchema.parse(rawInput);
-  const row = await db.exercise.create({
+  const row = await client.exercise.create({
     data: {
       id: uuidv7(),
       userId: ctx.userId,

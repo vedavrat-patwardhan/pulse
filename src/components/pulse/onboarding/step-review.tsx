@@ -110,7 +110,13 @@ export function ReviewStep({ onEdit }: { onEdit: (step: number) => void }) {
           ["Water", withUnit(n.waterTargetMl, "ml")],
         ]}
       />
-      <Section id="training" onEdit={onEdit} rows={[["Weekly routines", "Default week"]]} />
+      <Section id="training" onEdit={onEdit} empty="You can add a baseline later in Tempo trainer." rows={[
+        ["Training availability", v.trainingAvailability],
+        ["Equipment", v.trainingEquipment],
+        ["Comfortable push-ups", v.pushups],
+        ["Comfortable pull-ups", v.pullups],
+        ["Easy cardio", withUnit(v.easyCardioMin, "min")],
+      ]} />
       <Section id="reminders" onEdit={onEdit} rows={[["On", on.join(", ")]]} empty="All reminders off." />
       <p className="px-1 pt-2 text-[12.5px] leading-relaxed text-muted-foreground">PULSE is a personal wellness tool, not medical advice.</p>
     </div>

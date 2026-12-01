@@ -82,6 +82,11 @@ export interface FormValues {
   stepsTypical: string;
   preferredWorkoutTime: string;
   maxTrainingMin: string;
+  pushups: string;
+  pullups: string;
+  easyCardioMin: string;
+  trainingAvailability: string;
+  trainingEquipment: string;
   dietPattern: DietPattern | "";
   dietNotes: string;
   exerciseConsiderations: string;
@@ -115,6 +120,11 @@ export function emptyValues(timezone: string = DEFAULT_TIMEZONE): FormValues {
     stepsTypical: "",
     preferredWorkoutTime: "",
     maxTrainingMin: "",
+    pushups: "",
+    pullups: "",
+    easyCardioMin: "",
+    trainingAvailability: "",
+    trainingEquipment: "",
     dietPattern: "",
     dietNotes: "",
     exerciseConsiderations: "",
@@ -255,6 +265,11 @@ export function toOnboardingInput(v: FormValues): OnboardingInput {
         stepsTypical: numOrNull(v.stepsTypical),
         preferredWorkoutTime: textOrNull(v.preferredWorkoutTime),
         maxTrainingMin: numOrNull(v.maxTrainingMin),
+        pushups: numOrNull(v.pushups),
+        pullups: numOrNull(v.pullups),
+        easyCardioMin: numOrNull(v.easyCardioMin),
+        trainingAvailability: textOrNull(v.trainingAvailability),
+        trainingEquipment: textOrNull(v.trainingEquipment),
       },
       dietPattern: v.dietPattern || null,
       dietNotes: textOrNull(v.dietNotes),
@@ -300,7 +315,7 @@ export const STEP_META: Record<StepId, { label: string; title: string }> = {
   body: { label: "Body baseline", title: "Where you're starting from" },
   routine: { label: "Routine & sleep", title: "Your daily rhythm" },
   nutrition: { label: "Nutrition & water", title: "Starting targets" },
-  training: { label: "Training week", title: "Your training week" },
+  training: { label: "Training baseline", title: "How training feels today" },
   reminders: { label: "Reminders", title: "Gentle reminders" },
 };
 
@@ -327,7 +342,7 @@ export const STEP_FIELDS: Record<StepId, string[]> = {
   ],
   routine: ["timezone", "wake", "bed", "sleepMin", "sleepMax"],
   nutrition: NUTRITION_KEYS.map((k) => `nutrition.${k}`),
-  training: [],
+  training: ["pushups", "pullups", "easyCardioMin", "trainingAvailability", "trainingEquipment"],
   reminders: ["reminders.quietStart", "reminders.quietEnd"],
 };
 
@@ -494,6 +509,11 @@ export function stateToFormValues(state: OnboardingStateLike): FormValues {
   values.stepsTypical = lifeNum("stepsTypical");
   values.preferredWorkoutTime = typeof life.preferredWorkoutTime === "string" ? life.preferredWorkoutTime : "";
   values.maxTrainingMin = lifeNum("maxTrainingMin");
+  values.pushups = lifeNum("pushups");
+  values.pullups = lifeNum("pullups");
+  values.easyCardioMin = lifeNum("easyCardioMin");
+  values.trainingAvailability = typeof life.trainingAvailability === "string" ? life.trainingAvailability : "";
+  values.trainingEquipment = typeof life.trainingEquipment === "string" ? life.trainingEquipment : "";
   values.dietPattern = profile.dietPattern && DIET_VALUES.includes(profile.dietPattern) ? (profile.dietPattern as DietPattern) : "";
   values.dietNotes = profile.dietNotes ?? "";
   values.exerciseConsiderations = profile.exerciseConsiderations ?? "";

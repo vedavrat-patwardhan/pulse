@@ -5,8 +5,9 @@ import type { Ctx } from "@/lib/context";
 import { db } from "@/lib/db";
 import { ConflictError, InvalidInputError, NotFoundError } from "@/lib/errors";
 import { addDays, fromDbDate, toDbDate, weekdayOf } from "@/lib/local-date";
-import { todayIn } from "@/lib/time";
+import { formatMinute, todayIn } from "@/lib/time";
 import { buildProgramme, weekNumberOn } from "../domain/programme";
+import { readFlow } from "../domain/flow";
 import { recentPainForRunGuard } from "@/modules/recovery/application/pain";
 import { describeRunPrescription, runProgressionGuard, type RunPrescription } from "../domain/run";
 import type { ProgressionRule } from "../domain/strength";
@@ -156,21 +157,24 @@ export async function getSessionTemplate(ctx: Ctx, rawId: string): Promise<Templ
 
 /**
  * Creates the 16-week programme (phases, weeks, templates, per-week schedule). Idempotent: when
- * an active plan exists it is returned unchanged. `startDate` must be a Monday.
+ * an active plan exists it is returned unchanged.
  */
 export async function createDefaultProgramme(
   ctx: Ctx,
   rawInput: CreateDefaultProgrammeInput,
 ): Promise<{ plan: PlanView; created: boolean }> {
   const { startDate } = createDefaultProgrammeSchema.parse(rawInput);
-  if (weekdayOf(startDate) !== 1) throw new InvalidInputError("The programme must start on a Monday.");
   const spec = buildProgramme();
 
   const created = await db.$transaction(
     async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${ctx.userId}:training_plan`}))`;
-      const existing = await tx.trainingPlan.findFirst({ where: { userId: ctx.userId, status: "active", deletedAt: null }, select: { id: true } });
-      if (existing) return false;
+      const existing = await tx.trainingPlan.findFirst({ where: { userId: ctx.userId, status: "active", deletedAt: null }, select: { id: true, startDate: true, weeks: true } });
+      if (existing) {
+        const end = addDays(fromDbDate(existing.startDate), existing.weeks * 7);
+        if (todayIn(ctx.tz) < end) return false;
+        await tx.trainingPlan.update({ where: { id: existing.id }, data: { status: "completed", version: { increment: 1 } } });
+      }
 
       const slugs = [...new Set([...spec.templates.flatMap((t) => [...t.exercises.map((e) => e.slug), ...t.steps.map((s) => s.slug)])])];
       const lib = await tx.exercise.findMany({ where: { slug: { in: slugs }, userId: null, deletedAt: null }, select: { id: true, slug: true } });
@@ -253,7 +257,7 @@ export async function createDefaultProgramme(
             id: uuidv7(),
             userId,
             weekId: weekIds.get(w.weekNumber) as string,
-            dayOfWeek: s.dayOfWeek,
+            dayOfWeek: (weekdayOf(startDate) + (s.dayOfWeek + 6) % 7) % 7,
             sessionTemplateId: templateIds.get(s.templateKey) as string,
             ...(s.prescription ? { prescription: json(s.prescription) } : {}),
           })),
@@ -274,7 +278,7 @@ export async function createDefaultProgramme(
 export type WeekDayView = {
   dayOfWeek: number;
   localDate: string;
-  template: { id: string; name: string; kind: string; targetDurationMin: number | null; exerciseCount: number } | null;
+  template: { id: string; name: string; kind: string; targetDurationMin: number | null; exerciseCount: number; isFlow: boolean } | null;
   prescription: Json | null;
   /** One-line description of the day's run prescription, if any. */
   summary: string | null;
@@ -291,9 +295,9 @@ export type ProgrammeWeekView = {
   days: WeekDayView[];
 };
 
-const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
-
 function runSummary(prescription: Json | null, kind: string): string | null {
+  const flow = readFlow(prescription);
+  if (flow) return [typeof prescription?.startMinute === "number" ? formatMinute(prescription.startMinute) : null, `${flow.steps.length} ${flow.steps.length === 1 ? "step" : "steps"}`].filter(Boolean).join(" · ");
   if (kind !== "run" || !prescription || !Array.isArray(prescription.blocks)) return null;
   return describeRunPrescription(prescription as unknown as RunPrescription) || null;
 }
@@ -312,25 +316,26 @@ export async function getProgrammeWeek(ctx: Ctx, rawInput: ProgrammeWeekInput | 
   if (!week) throw new NotFoundError("TrainingWeek");
 
   const start = fromDbDate(plan.startDate);
-  const monday = addDays(start, (weekNumber - 1) * 7);
-  const sunday = addDays(monday, 6);
+  const weekStart = addDays(start, (weekNumber - 1) * 7);
+  const weekEnd = addDays(weekStart, 6);
   const sessions = await db.trainingSession.findMany({
-    where: { userId: ctx.userId, planId: plan.id, deletedAt: null, localDate: { gte: toDbDate(monday), lte: toDbDate(sunday) } },
+    where: { userId: ctx.userId, planId: plan.id, deletedAt: null, localDate: { gte: toDbDate(weekStart), lte: toDbDate(weekEnd) } },
     orderBy: { startedAt: "desc" },
     select: { id: true, status: true, localDate: true, sessionTemplateId: true },
   });
 
-  const days = DAY_ORDER.map((dow, idx): WeekDayView => {
-    const localDate = addDays(monday, idx);
+  const days = Array.from({ length: 7 }, (_, idx): WeekDayView => {
+    const localDate = addDays(weekStart, idx);
+    const dow = weekdayOf(localDate);
     const ws = week.sessions.find((s) => s.dayOfWeek === dow);
     const t = ws?.sessionTemplate;
-    const prescription = (ws?.prescription as Json | null) ?? null;
+    const prescription = ((ws?.prescription ?? t?.prescription) as Json | null) ?? null;
     const done =
       sessions.find((s) => fromDbDate(s.localDate) === localDate && s.sessionTemplateId === t?.id && s.status !== "abandoned") ?? null;
     return {
       dayOfWeek: dow,
       localDate,
-      template: t && !t.deletedAt ? { id: t.id, name: t.name, kind: t.kind, targetDurationMin: t.targetDurationMin, exerciseCount: t._count.exercises } : null,
+      template: t && !t.deletedAt ? { id: t.id, name: t.name, kind: t.kind, targetDurationMin: t.targetDurationMin, exerciseCount: readFlow(prescription)?.steps.length ?? t._count.exercises, isFlow: readFlow(prescription) !== null } : null,
       prescription,
       summary: t ? runSummary(prescription, t.kind) : null,
       isDeload: week.isDeload,
@@ -353,10 +358,20 @@ export type ScheduledSession = {
   runGuard: { holdVolume: true; message: string } | null;
 };
 
+export async function getPlanForDate(ctx: Ctx, localDate: string) {
+  const plan = await db.trainingPlan.findFirst({ where: { userId: ctx.userId, status: "active", deletedAt: null } });
+  if (!plan || fromDbDate(plan.startDate) <= localDate) return plan;
+  // A future replacement starts on its selected date. Earlier days can still use the previous programme.
+  return db.trainingPlan.findFirst({
+    where: { userId: ctx.userId, status: "archived", deletedAt: null, startDate: { lte: toDbDate(localDate) } },
+    orderBy: [{ createdAt: "desc" }],
+  });
+}
+
 /** The programme's session for a date: template plus that week's prescription, or null. */
 export async function getScheduledSession(ctx: Ctx, rawInput: { localDate: string } | string): Promise<ScheduledSession | null> {
   const { localDate } = scheduledSessionSchema.parse(typeof rawInput === "string" ? { localDate: rawInput } : rawInput);
-  const plan = await db.trainingPlan.findFirst({ where: { userId: ctx.userId, status: "active", deletedAt: null } });
+  const plan = await getPlanForDate(ctx, localDate);
   if (!plan) return null;
   const weekNumber = weekNumberOn(fromDbDate(plan.startDate), localDate, plan.weeks);
   if (weekNumber == null) return null;
@@ -387,7 +402,7 @@ export async function getScheduledSession(ctx: Ctx, rawInput: { localDate: strin
     });
     if (guard.reason === "pain") runGuard = { holdVolume: true, message: guard.message };
   }
-  return { planId: plan.id, weekNumber, isDeload: week.isDeload, template, prescription, summary: runSummary(prescription, template.kind), session: existing, runGuard };
+  return { planId: plan.id, weekNumber, isDeload: week.isDeload, template, prescription, summary: runSummary(prescription ?? template.prescription, template.kind), session: existing, runGuard };
 }
 
 // ── Template editing ────────────────────────────────────────────────────────

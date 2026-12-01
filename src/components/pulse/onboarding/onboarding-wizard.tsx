@@ -160,7 +160,7 @@ export function OnboardingWizard({ userId, initial }: { userId: string; initial:
       const res = await completeOnboardingAction(toOnboardingInput(form.getValues()));
       if (res.ok) {
         clearDraft(userId);
-        router.replace("/today");
+        router.replace("/train/coach");
         return;
       }
       const mapped = parseServerError(res.error);

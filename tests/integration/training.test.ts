@@ -59,7 +59,7 @@ describe.skipIf(!hasDb)("training module", () => {
       const mine = await tr.createCustomExercise(A, { name: "Sled push", kind: "strength", loadType: "weight", primaryMuscles: ["Quads"] });
       expect(mine.isCustom).toBe(true);
       expect((await tr.listExercises(A, { search: "sled" })).map((e) => e.id)).toContain(mine.id);
-      expect(await tr.listExercises(B, { search: "sled" })).toEqual([]);
+      expect((await tr.listExercises(B, { search: "sled" })).map((e) => e.id)).not.toContain(mine.id);
       await expect(tr.getExercise(B, mine.id)).rejects.toBeInstanceOf(errors.NotFoundError);
       await expect(tr.updateCustomExercise(B, { id: mine.id, baseVersion: 1, patch: { name: "x" } })).rejects.toBeInstanceOf(errors.NotFoundError);
       const goblet = (await tr.listExercises(A, { search: "goblet" }))[0]!;
@@ -68,7 +68,7 @@ describe.skipIf(!hasDb)("training module", () => {
       expect(updated).toMatchObject({ name: "Sled drag", version: 2 });
       await expect(tr.updateCustomExercise(A, { id: mine.id, baseVersion: 1, patch: { name: "z" } })).rejects.toBeInstanceOf(errors.ConflictError);
       await tr.deleteCustomExercise(A, { id: mine.id, baseVersion: 2 });
-      expect(await tr.listExercises(A, { search: "sled" })).toEqual([]);
+      expect((await tr.listExercises(A, { search: "sled" })).map((e) => e.id)).not.toContain(mine.id);
     });
   });
 

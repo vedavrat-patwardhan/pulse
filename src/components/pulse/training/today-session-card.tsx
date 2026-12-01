@@ -67,7 +67,7 @@ export function TodaySessionCard({ data }: { data: TodayCardData }) {
         <>
           <h2 className="mt-2 font-display text-[28px] leading-tight">{data.hasPlan ? "Nothing scheduled today" : "No programme yet"}</h2>
           <p className="mt-1 text-[14px] text-muted-foreground">
-            {data.hasPlan ? "You can still log an unplanned workout." : "Start the 16-week programme below, or log a workout of your own."}
+            {data.hasPlan ? "You can still log an unplanned workout." : "Create a training week with Tempo or start a workout of your own."}
           </p>
         </>
       ) : (
