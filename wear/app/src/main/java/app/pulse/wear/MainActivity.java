@@ -18,8 +18,11 @@ import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.KeyEvent;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -196,11 +199,23 @@ public final class MainActivity extends Activity {
         code.setContentDescription("Pairing code");
         code.setFilters(new InputFilter[]{new InputFilter.AllCaps(), new InputFilter.LengthFilter(16)});
         code.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        code.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        code.setOnEditorActionListener((view, action, event) -> {
+            boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER && event.getAction() == KeyEvent.ACTION_UP;
+            if (action != EditorInfo.IME_ACTION_DONE && !enter) return false;
+            submitCode(code);
+            return true;
+        });
         content.addView(code, new LinearLayout.LayoutParams(-1, -2));
         if (!message.isEmpty()) detail(message, MUTED);
-        TextView connect = action("Connect", ACCENT, () -> connect(code.getText().toString()));
+        TextView connect = action("Connect", ACCENT, () -> submitCode(code));
         connect.setEnabled(!busy);
         action("Back", CARD, this::showHome);
+    }
+
+    private void submitCode(EditText code) {
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(code.getWindowToken(), 0);
+        connect(code.getText().toString());
     }
 
     private void connect(String raw) {
