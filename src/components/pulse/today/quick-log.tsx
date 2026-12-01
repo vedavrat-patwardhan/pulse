@@ -17,7 +17,7 @@ type Water = Pick<ReturnType<typeof useWater>, "log" | "undoLast">;
 
 /**
  * One tap each: water, the meal nearest now, check-in, sleep, steps and pain, plus Start next /
- * Done now / Add activity. Scrolls sideways on a phone instead of wrapping into a tall block.
+ * Done now / Add activity. Wraps on narrow screens so every action stays visible.
  */
 export function QuickLog({
   date,
@@ -67,7 +67,7 @@ export function QuickLog({
   return (
     <section aria-label="Quick log">
       <h2 className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">Quick log</h2>
-      <div className="-mx-4 mt-2 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none] md:mx-0 md:flex-wrap md:overflow-visible md:px-0 md:pb-0 [&::-webkit-scrollbar]:hidden">
+      <div className="mt-2 flex flex-wrap gap-2">
         {flags.startNext && next && (
           <Button variant="secondary" className={BTN} icon={<Play aria-hidden className="size-4" />} onClick={() => void ops.start(next)}>
             Start next
@@ -122,7 +122,7 @@ export function QuickLog({
           Add activity
         </Button>
       </div>
-      {flags.startNext && next && <p className="mt-2 text-[12.5px] text-muted-foreground">Start next and Done now apply to {next.title}.</p>}
+      {flags.startNext && next && <p className="mt-2 text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]">Start next and Done now apply to {next.title}.</p>}
     </section>
   );
 }

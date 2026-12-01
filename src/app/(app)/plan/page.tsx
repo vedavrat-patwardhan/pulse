@@ -11,20 +11,20 @@ import { listTemplates, parseRecurrence } from "@/modules/routine";
 import { getWeekStartsOn } from "./data";
 
 export const metadata: Metadata = { title: "Plan", robots: { index: false, follow: false } };
+export const unstable_dynamicStaleTime = 60;
 
 type SearchParams = Promise<{ week?: string | string[] }>;
 
 // searchParams and the user's data are read inside <Suspense> so the header streams instantly.
 async function WeekContent({ searchParams }: { searchParams: SearchParams }) {
-  const { week } = await searchParams;
-  const ctx = await getAppCtx();
+  const [{ week }, ctx] = await Promise.all([searchParams, getAppCtx()]);
   const today = todayIn(ctx.tz);
   const weekStartsOn = await getWeekStartsOn(ctx.userId);
   const weekStart = resolveWeekStart(typeof week === "string" ? week : undefined, today, weekStartsOn);
   const [days, templates] = await Promise.all([getWeek(ctx, weekStart), listTemplates(ctx)]);
 
   return (
-    <div className="motion-fade">
+    <div>
       <PlanWeek
         tz={ctx.tz}
         today={today}

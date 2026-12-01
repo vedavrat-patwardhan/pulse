@@ -147,10 +147,10 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
   }
 
   return (
-    <div className="motion-fade">
+    <div>
       <OfflineBanner />
       <InstallPrompt variant="card" />
-      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-x-10">
+      <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-x-10">
         <div className="space-y-8 lg:col-start-1">
           {vacation ? (
             <VacationCard vacation={vacation} today={today} />

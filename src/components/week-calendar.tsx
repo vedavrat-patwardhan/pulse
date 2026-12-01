@@ -38,6 +38,8 @@ export interface CalendarEvent {
   tone?: 1 | 2 | 3 | 4 | 5;
   /** Time taken by something else (another calendar): drawn as busy, can't be moved, and you can still book over it. */
   busy?: boolean;
+  /** A background block, such as work hours, spans the day behind other events. */
+  background?: boolean;
 }
 
 export interface WeekCalendarProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "onChange" | "defaultValue"> {
@@ -75,7 +77,7 @@ type Gone = { key: number; ev: CalendarEvent; style: React.CSSProperties };
 
 const EASE = "cubic-bezier(0.16,1,0.3,1)";
 const EMPTY: CalendarEvent[] = [];
-/** Short events still get a line of text: drawn at least this tall (the overlap maths uses real times). */
+/** Reserve at least one line of text, including when packing short events into columns. */
 const MIN_HEIGHT = 20;
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40";
 const SHEEN =
@@ -226,7 +228,7 @@ const EventBlock = React.memo(function EventBlock(p: BlockProps) {
       onKeyDown={(e) => a.current.key(e, p.id)}
       onFocus={() => a.current.focus(p.id)}
       onBlur={() => a.current.blur(p.id)}
-      className={`group/event absolute flex flex-col overflow-hidden rounded-[8px] px-1.5 text-left outline-none ${p.tall ? "py-1" : "justify-center"} ${
+      className={`group/event absolute flex flex-col overflow-hidden rounded-[8px] text-left outline-none [&>span]:px-1.5 [&>input]:px-1.5 ${p.tall ? "py-1" : "justify-center"} ${
         p.lifted ? "cursor-grabbing" : "cursor-grab"
       } ${p.saving ? SHEEN : ""}`}
       style={{
@@ -466,22 +468,25 @@ export function WeekCalendar({
       : items.map((it) => (it.id === draft.id ? { ...it, day: draft.day, start: draft.start, end: draft.end } : it));
 
   const layout = new Map<string, { col: number; cols: number }>();
-  for (let d = 0; d < span; d++) layoutDay(shown.filter((it) => it.day === d && !it.busy)).forEach((v, k) => layout.set(k, v));
+  for (let day = 0; day < span; day++) {
+    const blocks = shown.filter((it) => it.day === day && !it.ev.background).map((it) => ({
+      id: it.id,
+      start: it.start,
+      end: Math.max(it.end, it.start + (MIN_HEIGHT + 2) / ppm),
+    }));
+    layoutDay(blocks).forEach((value, id) => layout.set(id, value));
+  }
 
-  /**
-   * Where an event sits. Overlapping events fan out rather than splitting into slivers: each takes its column's start,
-   * reaches 1.6 columns across (never past the day), and later columns sit on top, so every title keeps some room.
-   */
-  const geometry = (it: { day: number; start: number; end: number; id: string; busy?: boolean }): React.CSSProperties & { zIndex: number } => {
-    const l = it.busy ? { col: 0, cols: 1 } : (layout.get(it.id) ?? { col: 0, cols: 1 });
-    const col = 100 / span;
-    const reach = Math.min(l.cols - l.col, l.col === l.cols - 1 ? 1 : 1.6);
+  const geometry = (it: { day: number; start: number; end: number; id: string; ev?: CalendarEvent }): React.CSSProperties & { zIndex: number } => {
+    const lane = layout.get(it.id) ?? { col: 0, cols: 1 };
+    const dayWidth = 100 / span;
+    const laneWidth = dayWidth / lane.cols;
     return {
       top: (it.start - min) * ppm + 1,
       height: Math.max(MIN_HEIGHT, (it.end - it.start) * ppm - 2),
-      left: `calc(${it.day * col + (l.col * col) / l.cols}% + ${l.col ? 0 : 2}px)`,
-      width: `calc(${(col / l.cols) * reach}% - ${l.col ? 2 : 4}px)`,
-      zIndex: 10 + l.col,
+      left: `calc(${it.day * dayWidth + lane.col * laneWidth}% + 2px)`,
+      width: `max(0px, calc(${laneWidth}% - 4px))`,
+      zIndex: it.ev?.background ? 0 : 10,
     };
   };
 
@@ -796,7 +801,7 @@ export function WeekCalendar({
                 <div
                   aria-hidden="true"
                   className="pointer-events-none absolute rounded-[8px] shadow-[inset_0_0_0_1.5px_var(--ring)]"
-                  style={{ ...geometry({ id: "cursor", busy: true, day: cursor.day, start: cursor.minute, end: cursor.minute + defaultDuration }), transition: reduced ? "none" : `top 180ms ${EASE}, left 220ms ${EASE}` }}
+                  style={{ ...geometry({ id: "cursor", day: cursor.day, start: cursor.minute, end: cursor.minute + defaultDuration }), transition: reduced ? "none" : `top 180ms ${EASE}, left 220ms ${EASE}` }}
                 />
               )}
 
@@ -861,14 +866,14 @@ export function WeekCalendar({
                         data-busy="1"
                         aria-label={`Busy, ${fmt.long.format(atMinutes(days[it.day], it.start))} to ${fmt.time.format(atMinutes(days[it.day], it.end))}`}
                         role="note"
-                        className="pointer-events-none absolute overflow-hidden rounded-[8px] px-1.5 py-1 text-[11px] text-muted-foreground"
+                        className="pointer-events-none absolute overflow-hidden rounded-[8px] py-0.5 text-[11px] text-muted-foreground"
                         style={{
                           ...g,
                           backgroundImage: "repeating-linear-gradient(135deg, color-mix(in oklab, var(--foreground) 9%, transparent) 0 1px, transparent 1px 6px)",
                           boxShadow: "inset 0 0 0 1px var(--border)",
                         }}
                       >
-                        {ev.title || "Busy"}
+                        <span className="block truncate px-1.5">{ev.title || "Busy"}</span>
                       </div>
                     );
                   const over = lifted ? (overlapsOf(it)[0] ?? "") : "";

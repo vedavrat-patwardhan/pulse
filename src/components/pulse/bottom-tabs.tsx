@@ -33,6 +33,7 @@ export function BottomTabs() {
             <li key={id} className="flex-1">
               <Link
                 href={href}
+                prefetch={id === "today" || id === "plan" ? true : undefined}
                 aria-current={current ? "page" : undefined}
                 className={`flex h-14 min-h-11 flex-col items-center justify-center gap-0.5 text-[11px] font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring ${INTERACTION_PRESS} ${
                   current ? "text-primary" : "text-muted-foreground"

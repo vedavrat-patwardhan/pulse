@@ -162,6 +162,7 @@ export function activityToEvent(localDate: string, a: PlanActivityView, tz: stri
     tone: CATEGORY_TONE[category],
     // Shown but not draggable: fixed items, work blocks, started/finished ones and previews.
     busy: !isMovable(a),
+    ...(isBackgroundCategory(category) ? { background: true } : {}),
   };
 }
 

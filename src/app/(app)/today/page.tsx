@@ -25,6 +25,8 @@ import { formatDuration } from "@/components/pulse/training/format";
 import type { Loaded, TodayExtras } from "@/components/pulse/today/today-model";
 
 export const metadata: Metadata = { title: "Today", robots: { index: false, follow: false } };
+// Reuse this page's visited payload briefly in the client router. Server actions still invalidate it.
+export const unstable_dynamicStaleTime = 60;
 
 type SearchParams = Promise<{ date?: string | string[] }>;
 
@@ -41,8 +43,7 @@ async function settle<T>(label: string, work: () => Promise<T>): Promise<Loaded<
 
 // Auth, the user's timezone and ?date= are all request data: read inside <Suspense>.
 async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
-  const params = await searchParams;
-  const ctx = await getAppCtx();
+  const [params, ctx] = await Promise.all([searchParams, getAppCtx()]);
   const today = todayIn(ctx.tz);
   // Request time, passed down so the greeting is right on the very first paint.
   const serverNow = new Date().getTime();
@@ -102,7 +103,7 @@ async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
   const weekPct = week.map((d) => (d.plan ? summarizeDay(d.activities, 0, { onVacation: d.onVacation }).completionPct : null));
 
   return (
-    <div className="motion-fade py-4 md:py-6">
+    <div className="py-4 md:py-6">
       {date === today ? (
         <TodayHeader tz={ctx.tz} serverNow={serverNow} />
       ) : (
@@ -125,23 +126,23 @@ async function TodayContent({ searchParams }: { searchParams: SearchParams }) {
         />
       </div>
       <section className="mt-6 space-y-3 rounded-xl border border-border bg-card p-4" aria-labelledby="workouts-heading">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <h2 id="workouts-heading" className="font-display text-xl">Workouts</h2>
           {date <= today && <Link className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline" href={`/train/coach?date=${date}#log`}>Log workout or water</Link>}
         </div>
         {plan && flow && !plan.session && (
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div><p className="font-medium">{flow.name}</p><p className="text-sm text-muted-foreground">{plan.summary}</p></div>
+            <div className="min-w-0 [overflow-wrap:anywhere]"><p className="font-medium">{flow.name}</p><p className="text-sm text-muted-foreground">{plan.summary}</p></div>
             {date === today && <WorkoutStartButton id={plan.template.id} kind={flow.kind} date={date} />}
           </div>
         )}
-        {plan?.session?.status === "in_progress" && flow && <Link href={sessionHref(flow.kind, plan.session.id)} className="text-sm font-medium text-primary hover:underline">Resume {flow.name}</Link>}
+        {plan?.session?.status === "in_progress" && flow && <Link href={sessionHref(flow.kind, plan.session.id)} className="text-sm font-medium text-primary hover:underline [overflow-wrap:anywhere]">Resume {flow.name}</Link>}
         {workouts.ok && workouts.data.length > 0 && (
           <ul className="divide-y divide-border">
             {workouts.data.map((workout) => (
               <li key={workout.id}>
                 <Link href={`/train/history/${workout.id}`} className="block py-2 text-sm hover:underline">
-                  <span className="block font-medium">{workout.name ?? KIND_LABEL[workout.kind]}</span>
+                  <span className="block font-medium [overflow-wrap:anywhere]">{workout.name ?? KIND_LABEL[workout.kind]}</span>
                   <span className="text-muted-foreground">{clock.format(workout.startedAt)}{workout.endedAt ? `–${clock.format(workout.endedAt)}` : ""} · {formatDuration(workout.durationSec)}</span>
                 </Link>
               </li>

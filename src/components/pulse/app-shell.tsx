@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore, type ComponentProps } from "react";
 import { Avatar } from "@/components/avatar";
 import { Sidebar, type SidebarItem } from "@/components/sidebar";
 import { Toaster } from "@/components/toast-stack";
@@ -32,6 +32,11 @@ const toItem = ({ id, label, href, icon }: (typeof PRIMARY_NAV)[number] | typeof
 const SECTIONS = [{ id: "primary", items: PRIMARY_NAV.map(toItem) }];
 const FOOTER = [toItem(ME_NAV)];
 
+function SidebarLink(props: ComponentProps<typeof Link>) {
+  const prefetch = props.href === "/today" || props.href === "/plan" ? true : props.prefetch;
+  return <Link {...props} prefetch={prefetch} />;
+}
+
 function Brand() {
   return (
     <div className="leading-tight">
@@ -44,6 +49,7 @@ function Brand() {
 export function AppShell({ email, userId, children }: { email: string | null; userId: string; children: React.ReactNode }) {
   const pathname = usePathname();
   const onTempo = pathname === "/tempo";
+  const mainTab = pathname === "/today" || pathname === "/plan";
   const tablet = useSyncExternalStore(
     subscribeTablet,
     () => window.matchMedia(TABLET).matches,
@@ -61,7 +67,7 @@ export function AppShell({ email, userId, children }: { email: string | null; us
       sections={SECTIONS}
       footer={FOOTER}
       value={activeNavId(pathname)}
-      linkAs={Link}
+      linkAs={SidebarLink}
       brand={<Brand />}
       collapsed={collapsed}
       onCollapsedChange={(value) => setManual({ tablet, value })}
@@ -99,8 +105,7 @@ export function AppShell({ email, userId, children }: { email: string | null; us
         tabIndex={-1}
         className={`min-h-0 flex-1 overflow-y-auto outline-none md:pb-8 ${onTempo ? "max-md:pb-0" : "pb-[calc(3.5rem+env(safe-area-inset-bottom)+1rem)]"}`}
       >
-        {/* Keyed by route so each page rises in; a loading skeleton and its content share one key, so they swap in place. */}
-        <div key={pathname} className="motion-rise mx-auto w-full max-w-[1200px] px-4 md:px-6">
+        <div key={pathname} className={`mx-auto w-full max-w-[1200px] px-4 md:px-6 ${mainTab ? "" : "motion-rise"}`}>
           {children}
         </div>
       </main>

@@ -84,7 +84,7 @@ function RowBody({ activity: a, date, tz, onOpen }: Pick<RowProps, "activity" | 
     >
       <span className="w-12 shrink-0 pt-0.5 text-[13px] text-muted-foreground tabular-nums">{formatMinute(a.plannedStartMinute)}</span>
       <span className="min-w-0 flex-1">
-        <span className={`block truncate text-[15px] transition-colors duration-200 motion-reduce:transition-none ${a.status === "skipped" ? "text-muted-foreground line-through" : "text-foreground"}`}>
+        <span className={`block text-[15px] [overflow-wrap:anywhere] transition-colors duration-200 motion-reduce:transition-none sm:truncate ${a.status === "skipped" ? "text-muted-foreground line-through" : "text-foreground"}`}>
           {a.title}
         </span>
         <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted-foreground tabular-nums">
@@ -166,11 +166,11 @@ function WorkBand({ activity: a, onOpen }: { activity: ActivityView; onOpen: (id
   );
 }
 
-/** One timeline entry. Rises in on first paint (staggered for the first six); a status change settles with a soft highlight. */
-function Item({ activity: a, index, date, tz, ops, onOpen, meals }: RowProps & { index: number }) {
+/** A status change settles with a soft highlight. */
+function Item({ activity: a, date, tz, ops, onOpen, meals }: RowProps) {
   const changed = useChanged(a.status);
   return (
-    <li className="motion-rise relative" style={{ "--i": index } as React.CSSProperties}>
+    <li className="relative">
       {isBackground(a) ? <WorkBand activity={a} onOpen={onOpen} /> : <Row activity={a} date={date} tz={tz} ops={ops} onOpen={onOpen} meals={meals} />}
       {changed && <span key={a.status} aria-hidden className="motion-settle pointer-events-none absolute inset-0" />}
     </li>
@@ -224,8 +224,8 @@ export function Timeline({
     return () => window.clearTimeout(timer);
   }, [leaving]);
 
-  const item = (a: ActivityView, index: number) => (
-    <Item key={a.id} activity={a} index={index} date={date} tz={tz} ops={ops} onOpen={onOpen} meals={meals} />
+  const item = (a: ActivityView) => (
+    <Item key={a.id} activity={a} date={date} tz={tz} ops={ops} onOpen={onOpen} meals={meals} />
   );
 
   return (
@@ -233,14 +233,14 @@ export function Timeline({
       {hidden.length > 0 && (
         <li className="border-b border-border px-4">
           <Collapsible labels={{ closed: `Show ${hidden.length} ${hiddenNoun}`, open: `Hide ${hidden.length} ${hiddenNoun}` }} placement="top">
-            <ul className="-mx-4">{hidden.map((a) => item(a, 0))}</ul>
+            <ul className="-mx-4">{hidden.map(item)}</ul>
           </Collapsible>
         </li>
       )}
       {leaving.map((a) => (
         <Leaving key={`leaving-${a.id}`} activity={a} />
       ))}
-      {visible.map((a, i) => item(a, i))}
+      {visible.map(item)}
     </ul>
   );
 }

@@ -5,8 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/badge";
 import { Button } from "@/components/button";
-import { NumberRoll } from "@/components/number-roll";
 import { TextMorph } from "@/components/text-morph";
+import { NumberRoll } from "@/components/number-roll";
 import { formatMinute } from "@/lib/time";
 import type { DaySummary } from "@/modules/day/domain/summary";
 import { isTrainingCategory, StartSessionButton } from "../training/start-session-button";
@@ -99,8 +99,8 @@ export function NowCard({ current, next, nextIsLate, following, summary, isToday
         )}
       </div>
 
-      <h2 className="mt-2 font-display text-[28px] leading-tight">
-        <TextMorph animateWidth={false}>{focus.title}</TextMorph>
+      <h2 className="mt-2 font-display text-[28px] leading-tight [overflow-wrap:anywhere]">
+        {focus.title}
       </h2>
       <p className="mt-1 text-[14px] text-muted-foreground tabular-nums">
         <TextMorph animateWidth={false}>
@@ -197,7 +197,7 @@ export function NowCard({ current, next, nextIsLate, following, summary, isToday
       </div>
 
       {following && (
-        <p className="mt-4 border-t border-border pt-3 text-[13px] text-muted-foreground tabular-nums">
+        <p className="mt-4 border-t border-border pt-3 text-[13px] text-muted-foreground tabular-nums [overflow-wrap:anywhere]">
           Next: {following.title} {formatMinute(following.plannedStartMinute)}
         </p>
       )}
