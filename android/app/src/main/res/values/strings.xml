@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Pulse</string>
+    <string name="water">Drink water</string>
+    <string name="water_body">Take a moment to hydrate.</string>
+    <string name="walk">Walk breaks</string>
+    <string name="walk_title">Take a walk break</string>
+    <string name="walk_body">Stand up and walk around for a few minutes.</string>
+    <string name="connection_error">Pulse couldn’t load this page. Check your connection and try again.</string>
+    <string name="retry">Try again</string>
+    <string name="download_unavailable">Couldn’t download this file.</string>
+</resources>

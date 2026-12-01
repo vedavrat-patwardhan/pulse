@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="ReminderTheme" parent="android:style/Theme.Material.NoActionBar">
+    <color name="pulse_green">#2F5D46</color>
+    <style name="PulseTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowBackground">#101714</item>
         <item name="android:statusBarColor">#101714</item>
         <item name="android:navigationBarColor">#101714</item>

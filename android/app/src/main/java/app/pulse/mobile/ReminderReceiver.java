@@ -1,4 +1,4 @@
-package app.pulse.reminders;
+package app.pulse.mobile;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

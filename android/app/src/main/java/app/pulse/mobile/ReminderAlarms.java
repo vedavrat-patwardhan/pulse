@@ -1,4 +1,4 @@
-package app.pulse.reminders;
+package app.pulse.mobile;
 
 import android.app.AlarmManager;
 import android.app.Notification;
@@ -8,11 +8,11 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.net.Uri;
 import android.os.Build;
-import java.time.Duration;
+import java.time.DateTimeException;
 import java.time.Instant;
-import java.time.ZoneId;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 final class ReminderAlarms {
     static final String ACTION_RING = "app.pulse.reminders.RING";
@@ -36,14 +36,35 @@ final class ReminderAlarms {
         notifications.createNotificationChannel(new NotificationChannel(WALK_CHANNEL, context.getString(R.string.walk), NotificationManager.IMPORTANCE_DEFAULT));
     }
 
-    ReminderSchedule load() {
-        return new ReminderSchedule(prefs.getInt("from", 9 * 60), prefs.getInt("until", 19 * 60),
-                prefs.getInt("water", 0), prefs.getInt("walk", 0));
+    private ReminderConfig load() {
+        String raw = prefs.getString("config", null);
+        if (raw == null) return null;
+        try {
+            return ReminderConfig.fromJson(new JSONObject(raw));
+        } catch (JSONException | DateTimeException | IllegalArgumentException invalid) {
+            return null;
+        }
     }
 
-    void save(ReminderSchedule schedule) {
-        prefs.edit().putInt("from", schedule.fromMinute()).putInt("until", schedule.untilMinute())
-                .putInt("water", schedule.waterInterval()).putInt("walk", schedule.walkInterval()).apply();
+    void save(JSONObject settings) throws JSONException {
+        var config = ReminderConfig.fromJson(settings);
+        String raw = settings.toString();
+        if (raw.equals(prefs.getString("config", null))) return;
+        var previous = load();
+        if (previous != null && !previous.owner().equals(config.owner())) clear();
+        prefs.edit().putString("config", raw).apply();
+        reschedule();
+    }
+
+    void clear() {
+        prefs.edit().remove("config").apply();
+        notifications.cancel(1);
+        notifications.cancel(2);
+        reschedule();
+    }
+
+    boolean configured() {
+        return prefs.contains("config");
     }
 
     boolean notificationsAllowed() {
@@ -54,8 +75,9 @@ final class ReminderAlarms {
         return Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms();
     }
 
-    ReminderSchedule.Slot reschedule() {
-        var next = notificationsAllowed() ? load().nextAfter(Instant.now(), ZoneId.systemDefault()) : null;
+    void reschedule() {
+        var config = notificationsAllowed() ? load() : null;
+        var next = config == null ? null : config.schedule().nextAfter(Instant.now());
         long trigger = next == null ? 0 : next.time().toEpochMilli();
         prefs.edit().putLong("scheduled", trigger).apply();
         Intent intent = new Intent(context, ReminderReceiver.class).setAction(ACTION_RING).putExtra("time", trigger);
@@ -66,7 +88,6 @@ final class ReminderAlarms {
         } else {
             schedule(trigger, pending);
         }
-        return next;
     }
 
     private void schedule(long trigger, PendingIntent pending) {
@@ -83,29 +104,23 @@ final class ReminderAlarms {
 
     void deliver(long trigger) {
         if (trigger <= 0 || trigger != prefs.getLong("scheduled", 0)) return;
-        Instant scheduled = Instant.ofEpochMilli(trigger);
-        Instant now = Instant.now();
-        ZoneId zone = ZoneId.systemDefault();
-        ReminderSchedule schedule = load();
-        var slot = schedule.nextAfter(scheduled.minusMillis(1), zone);
-        if (slot != null && scheduled.equals(slot.time()) && !now.isBefore(scheduled) && schedule.activeAt(now, zone) && notificationsAllowed()) {
-            long late = Duration.between(scheduled, now).toMinutes();
-            if (slot.water() && late < Math.min(60, schedule.waterInterval())) {
+        var config = notificationsAllowed() ? load() : null;
+        if (config != null) {
+            var due = config.schedule().dueAt(Instant.ofEpochMilli(trigger), Instant.now());
+            if (due.contains(ReminderSchedule.Kind.WATER)) {
                 notify(1, WATER_CHANNEL, R.string.water, R.string.water_body);
             }
-            if (slot.walk() && late < Math.min(60, schedule.walkInterval())) {
+            if (due.contains(ReminderSchedule.Kind.WALK)) {
                 notify(2, WALK_CHANNEL, R.string.walk_title, R.string.walk_body);
             }
         }
         reschedule();
     }
 
-    static Intent openPulse() {
-        return new Intent(Intent.ACTION_VIEW, Uri.parse("https://pulse-vp.netlify.app/today"));
-    }
-
     private void notify(int id, String channel, int title, int body) {
-        var content = PendingIntent.getActivity(context, 0, openPulse(), INTENT_FLAGS);
+        var openPulse = new Intent(context, MainActivity.class).setAction(MainActivity.ACTION_REMINDER)
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        var content = PendingIntent.getActivity(context, 0, openPulse, INTENT_FLAGS);
         notifications.notify(id, new Notification.Builder(context, channel)
                 .setSmallIcon(R.drawable.ic_reminder).setContentTitle(context.getString(title)).setContentText(context.getString(body))
                 .setContentIntent(content).setAutoCancel(true).build());

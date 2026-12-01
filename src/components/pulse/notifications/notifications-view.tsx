@@ -1,18 +1,23 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { updateRuleAction } from "@/app/(app)/me/notifications/actions";
 import { Switch } from "@/components/switch";
 import { toast } from "@/components/toast-stack";
 import { describeSchedule } from "@/modules/notifications/domain/describe";
 import type { QuietHours } from "@/modules/notifications/domain/types";
 import type { RuleDto } from "@/modules/notifications/infrastructure/rules-repository";
+import { ANDROID_REMINDERS_CHANGED, inPulseAndroid } from "../android-bridge";
+import { AndroidReminderSettings } from "./android-reminder-settings";
 import { PauseControls } from "./pause-controls";
 import { PushStatus } from "./push-status";
 import { QuietHoursSection } from "./quiet-hours-section";
 import { KIND_LABEL, groupRules } from "./rule-meta";
 import { RuleSheet } from "./rule-sheet";
+
+// The native bridge, when present, is installed before the first page script runs.
+const subscribeAndroid = () => () => undefined;
 
 function RuleRow({ rule, onEdit }: { rule: RuleDto; onEdit: () => void }) {
   const router = useRouter();
@@ -50,11 +55,16 @@ export function NotificationsView({
   tz: string;
 }) {
   const [editingId, setEditingId] = useState<string | null>(null);
+  const android = useSyncExternalStore(subscribeAndroid, inPulseAndroid, () => false);
   const editing = rules.find((r) => r.id === editingId) ?? null;
+
+  useEffect(() => {
+    if (android) window.dispatchEvent(new Event(ANDROID_REMINDERS_CHANGED));
+  }, [android, rules, quietHours, pausedUntil, tz]);
 
   return (
     <div className="space-y-8">
-      <PushStatus deviceCount={deviceCount} />
+      {android ? <AndroidReminderSettings /> : <PushStatus deviceCount={deviceCount} />}
       <PauseControls pausedUntil={pausedUntil} tz={tz} />
       <QuietHoursSection quietHours={quietHours} />
       {groupRules(rules).map((group) => (

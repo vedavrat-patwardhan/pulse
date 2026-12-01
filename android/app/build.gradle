@@ -3,15 +3,16 @@ plugins {
 }
 
 android {
-    namespace 'app.pulse.reminders'
+    namespace 'app.pulse.mobile'
     compileSdk 34
 
     defaultConfig {
+        // Keep the existing package ID to upgrade the previous APK in place.
         applicationId 'app.pulse.reminders'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '0.1.0'
+        versionCode 2
+        versionName '0.2.0'
     }
 
     compileOptions {
@@ -20,6 +21,11 @@ android {
     }
 }
 
+base {
+    archivesName = 'pulse-android'
+}
+
 dependencies {
+    implementation 'androidx.webkit:webkit:1.18.0'
     testImplementation 'junit:junit:4.13.2'
 }

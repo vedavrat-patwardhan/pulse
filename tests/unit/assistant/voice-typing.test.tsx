@@ -23,6 +23,22 @@ class RecognitionDouble {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("Tempo voice typing", () => {
+  it("uses native dictation inside Pulse Android and appends the returned transcript", async () => {
+    const bridge = {
+      onmessage: null as ((event: MessageEvent<string>) => void) | null,
+      postMessage: vi.fn<(message: string) => void>(),
+    };
+    vi.stubGlobal("PulseAndroid", bridge);
+    const append = vi.fn();
+    const { result } = renderHook(() => useVoiceTyping(true, append));
+    act(() => result.current.toggle());
+    expect(JSON.parse(bridge.postMessage.mock.calls[0]![0])).toMatchObject({ command: "voiceTyping" });
+    const { id } = JSON.parse(bridge.postMessage.mock.calls[0]![0]);
+    await act(async () => bridge.onmessage?.(new MessageEvent("message", { data: JSON.stringify({ id, value: "Log 250 ml water" }) })));
+    expect(append).toHaveBeenCalledExactlyOnceWith("Log 250 ml water");
+    expect(result.current.state).toBe("ready");
+  });
+
   it("appends finalized browser transcripts once and waits for the last result on stop", () => {
     vi.stubGlobal("webkitSpeechRecognition", RecognitionDouble);
     const append = vi.fn();

@@ -1,0 +1,146 @@
+package app.pulse.mobile;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import android.speech.RecognizerIntent;
+import android.webkit.WebView;
+import androidx.webkit.JavaScriptReplyProxy;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+import java.time.DateTimeException;
+import java.util.Collections;
+import java.util.Locale;
+import org.json.JSONException;
+import org.json.JSONObject;
+
+final class PulseBridge {
+    private static final int REQUEST_NOTIFICATIONS = 11;
+    private static final int REQUEST_VOICE = 12;
+    private final MainActivity activity;
+    private final ReminderAlarms alarms;
+    private Reply notificationReply;
+    private Reply voiceReply;
+
+    private record Reply(int id, JavaScriptReplyProxy proxy) {
+        void send(Object value) {
+            try {
+                proxy.postMessage(new JSONObject().put("id", id).put("value", value).toString());
+            } catch (JSONException | IllegalStateException ignored) {
+                // The page can navigate before a permission or speech result arrives.
+            }
+        }
+    }
+
+    PulseBridge(MainActivity activity, WebView web, ReminderAlarms alarms) {
+        this.activity = activity;
+        this.alarms = alarms;
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(web, "PulseAndroid", Collections.singleton(MainActivity.ORIGIN),
+                    (view, message, origin, mainFrame, proxy) -> {
+                        if (mainFrame && MainActivity.isPulseOrigin(origin)) receive(message.getData(), proxy);
+                    });
+        }
+    }
+
+    private void receive(String raw, JavaScriptReplyProxy proxy) {
+        if (raw == null || raw.length() > 65_536) return;
+        try {
+            JSONObject request = new JSONObject(raw);
+            Reply reply = new Reply(request.getInt("id"), proxy);
+            switch (request.getString("command")) {
+                case "reminderStatus" -> reply.send(status());
+                case "syncReminders" -> {
+                    alarms.save(request.getJSONObject("value"));
+                    reply.send(status());
+                }
+                case "allowNotifications" -> allowNotifications(reply);
+                case "notificationSettings" -> {
+                    openNotificationSettings();
+                    reply.send(status());
+                }
+                case "allowExact" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !alarms.exactAlarmsAllowed()) {
+                        activity.startActivity(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri()));
+                    }
+                    reply.send(status());
+                }
+                case "voiceTyping" -> openVoice(reply, request.optString("value"));
+                default -> reply.send(JSONObject.NULL);
+            }
+        } catch (JSONException | IllegalArgumentException | DateTimeException | ActivityNotFoundException ignored) {
+            // Native commands and settings must conform to the Pulse protocol.
+        }
+    }
+
+    private JSONObject status() throws JSONException {
+        return new JSONObject().put("notifications", alarms.notificationsAllowed())
+                .put("exact", alarms.exactAlarmsAllowed()).put("configured", alarms.configured());
+    }
+
+    private Uri packageUri() {
+        return Uri.fromParts("package", activity.getPackageName(), null);
+    }
+
+    private void openNotificationSettings() {
+        activity.startActivity(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, activity.getPackageName()));
+    }
+
+    private void allowNotifications(Reply reply) throws JSONException {
+        if (alarms.notificationsAllowed()) {
+            reply.send(status());
+            return;
+        }
+        var settings = activity.getPreferences(Activity.MODE_PRIVATE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                (!settings.getBoolean("askedForNotifications", false) || activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+            settings.edit().putBoolean("askedForNotifications", true).apply();
+            notificationReply = reply;
+            activity.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
+        } else {
+            openNotificationSettings();
+            reply.send(status());
+        }
+    }
+
+    void permissionResult(int code) {
+        if (code != REQUEST_NOTIFICATIONS || notificationReply == null) return;
+        alarms.reschedule();
+        try {
+            notificationReply.send(status());
+        } catch (JSONException ignored) {
+            // The status values are booleans.
+        }
+        notificationReply = null;
+    }
+
+    private void openVoice(Reply reply, String language) {
+        if (voiceReply != null) {
+            reply.send(JSONObject.NULL);
+            return;
+        }
+        try {
+            var intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    .putExtra(RecognizerIntent.EXTRA_LANGUAGE, Locale.forLanguageTag(language).toLanguageTag())
+                    .putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+            activity.startActivityForResult(intent, REQUEST_VOICE);
+            voiceReply = reply;
+        } catch (ActivityNotFoundException unavailable) {
+            reply.send(Boolean.FALSE);
+        }
+    }
+
+    void activityResult(int code, int result, Intent data) {
+        if (code != REQUEST_VOICE || voiceReply == null) return;
+        var transcripts = result == Activity.RESULT_OK && data != null
+                ? data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS) : null;
+        voiceReply.send(transcripts == null || transcripts.isEmpty() ? JSONObject.NULL : transcripts.get(0));
+        voiceReply = null;
+    }
+}

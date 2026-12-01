@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { androidRequest, inPulseAndroid } from "../android-bridge";
 
 type SpeechResult = { isFinal: boolean; [index: number]: { transcript: string } };
 type SpeechResults = { length: number; [index: number]: SpeechResult };
@@ -33,8 +34,10 @@ export function useVoiceTyping(enabled: boolean, append: (text: string) => void)
   const [state, setState] = useState<"ready" | "listening" | "finishing">("ready");
   const [notice, setNotice] = useState<string | null>(null);
   const current = useRef<Recognition | null>(null);
+  const voiceTurn = useRef(0);
 
   const abort = useCallback(() => {
+    voiceTurn.current++;
     const recognition = current.current;
     if (!recognition) return;
     current.current = null;
@@ -65,6 +68,18 @@ export function useVoiceTyping(enabled: boolean, append: (text: string) => void)
       } catch {
         cancel();
       }
+      return;
+    }
+    if (inPulseAndroid()) {
+      const turn = ++voiceTurn.current;
+      setState("finishing");
+      setNotice(null);
+      void androidRequest<string | false | null>("voiceTyping", navigator.language || "en", 120_000).then((result) => {
+        if (turn !== voiceTurn.current) return;
+        setState("ready");
+        if (typeof result === "string" && result.trim()) append(result.trim());
+        else if (result === false || result === undefined) setNotice("Voice typing is unavailable. Try the microphone on your phone’s keyboard.");
+      });
       return;
     }
     const browser = window as SpeechWindow;

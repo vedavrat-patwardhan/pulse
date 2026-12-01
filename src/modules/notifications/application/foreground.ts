@@ -3,6 +3,7 @@ import { db } from "@/lib/db";
 import { toDbDate } from "@/lib/local-date";
 import { todayIn } from "@/lib/time";
 import { WINDOW_MS } from "../domain/due";
+import { handlesAndroidAlarm } from "../domain/android-reminders";
 import { quietHoursFromSettings } from "../domain/quiet-settings";
 import type { ReminderNotification } from "../domain/types";
 import { findRules, toRuleForDue } from "../infrastructure/rules-repository";
@@ -14,7 +15,7 @@ import { evaluateUser } from "./evaluate";
  * The rules are claimed (lastSentAt) so the same 5-minute slot is never shown twice, and a
  * push sent by the cron tick for the same slot is not repeated here either.
  */
-export async function checkDueReminders(ctx: Ctx, now: Date = new Date()): Promise<ReminderNotification | null> {
+export async function checkDueReminders(ctx: Ctx, now: Date = new Date(), androidAlarms = false): Promise<ReminderNotification | null> {
   const today = todayIn(ctx.tz, now);
   const [rows, settings, activities, vacation] = await Promise.all([
     findRules(db, ctx.userId),
@@ -29,7 +30,7 @@ export async function checkDueReminders(ctx: Ctx, now: Date = new Date()): Promi
     vacationDatesInRange(ctx.userId, today, today),
   ]);
   const notification = evaluateUser({
-    rules: rows.map(toRuleForDue).filter((r) => r !== null),
+    rules: rows.map(toRuleForDue).filter((r) => r !== null).filter((r) => !androidAlarms || !handlesAndroidAlarm(r)),
     nowUtc: now,
     tz: ctx.tz,
     quietHours: settings ? quietHoursFromSettings(settings) : null,

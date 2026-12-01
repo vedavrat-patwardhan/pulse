@@ -19,5 +19,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "PulseAndroid"
 include(":app")
-include(":reminders")
-project(":reminders").projectDir = file("../android/reminders")
+include(":phone")
+project(":phone").projectDir = file("../android/app")
