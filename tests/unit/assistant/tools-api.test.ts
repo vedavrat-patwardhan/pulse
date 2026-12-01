@@ -3,15 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 
 describe("tool definitions", () => {
-  it("are strict, eagerly streamed, deterministic and take no user id", async () => {
+  it("limits strict grammar complexity and keeps definitions deterministic, streamed and user scoped", async () => {
     const { apiTools } = await import("@/modules/assistant/application/tools/api-defs");
     const tools = apiTools();
     expect(tools.map((t) => t.name)).toEqual([
       "get_today", "get_routines", "update_routine_item", "remove_routine_items", "add_routine_item", "search_foods",
       "log_meal", "log_water", "start_vacation", "end_vacation", "list_vacations", "get_summary", "search_exercises", "add_custom_exercise", "save_workout_flow",
     ]);
+    expect(tools.filter((t) => !t.strict).map((t) => t.name)).toEqual(["add_custom_exercise", "save_workout_flow"]);
     for (const t of tools) {
-      expect(t.strict).toBe(true);
       expect(t.eager_input_streaming).toBe(true);
       const schema = JSON.stringify(t.input_schema);
       expect(schema).not.toMatch(/user_?id/i);

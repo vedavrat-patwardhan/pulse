@@ -213,10 +213,10 @@ export function ChatNotice({
             </span>
             <div className="min-w-0">
               <p className="text-[13px] font-medium leading-5 text-foreground">
-                <TextMorph animateWidth={false}>{title ?? preset.title}</TextMorph>
+                {kind === "error" ? (title ?? preset.title) : <TextMorph animateWidth={false}>{title ?? preset.title}</TextMorph>}
               </p>
               <p className="text-[12.5px] leading-5 text-muted-foreground">
-                <TextMorph animateWidth={false}>{description ?? preset.description}</TextMorph>
+                {kind === "error" ? (description ?? preset.description) : <TextMorph animateWidth={false}>{description ?? preset.description}</TextMorph>}
                 {kind === "rate-limit" && description === undefined && resetAt !== undefined && (
                   // The ticking digits are hidden from screen readers (the notice is a live region); they hear the time it resets instead.
                   <Reveal show={counting && left !== undefined} reduced={reduced}>
