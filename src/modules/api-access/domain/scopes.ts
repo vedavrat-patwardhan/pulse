@@ -7,6 +7,7 @@ export const API_SCOPES = [
   "read:reports",
 ] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
+export type RouteScope = ApiScope | "wear:workout";
 
 export const SCOPE_LABELS: Record<ApiScope, { label: string; description: string }> = {
   "read:summary": { label: "Summaries", description: "Daily totals and averages over a range." },
@@ -22,6 +23,6 @@ export function isScope(value: string): value is ApiScope {
 }
 
 /** A token may call a route when it holds the route's scope. */
-export function hasScope(granted: readonly string[], required: ApiScope): boolean {
+export function hasScope(granted: readonly string[], required: RouteScope): boolean {
   return granted.includes(required);
 }

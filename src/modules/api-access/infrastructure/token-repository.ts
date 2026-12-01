@@ -4,7 +4,7 @@ import { db } from "@/lib/db";
 type Db = Prisma.TransactionClient | typeof db;
 
 export const listByUser = (c: Db, userId: string) =>
-  c.apiToken.findMany({ where: { userId }, orderBy: { createdAt: "desc" } });
+  c.apiToken.findMany({ where: { userId, NOT: { scopes: { has: "wear:pair" } } }, orderBy: { createdAt: "desc" } });
 
 export const countActive = (c: Db, userId: string, now: Date) =>
   c.apiToken.count({

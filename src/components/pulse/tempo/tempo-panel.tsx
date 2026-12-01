@@ -2,6 +2,7 @@
 
 import { cn } from "@/lib/utils";
 import { useCallback, useRef, useState } from "react";
+import { Mic, MicOff } from "lucide-react";
 import { ActionReceipts, type Receipt } from "@/components/action-receipt";
 import { AttachmentChip } from "@/components/attachment-chip";
 import { ChatNotice } from "@/components/chat-notice";
@@ -16,6 +17,7 @@ import { prepareImage, type PreparedImage } from "./image-resize";
 import { TempoAvatar } from "./tempo-avatar";
 import { TempoMarkdown } from "./tempo-markdown";
 import { useTempoChat, type ChatItem } from "./use-tempo-chat";
+import { useVoiceTyping } from "./use-voice-typing";
 import { useVisualViewport } from "./use-visual-viewport";
 
 const SUGGESTIONS = ["Remove my 4 PM snack", "Log 2 rotis and aloo sabzi for lunch", "I'm on vacation next week", "How did I sleep this week?"];
@@ -59,11 +61,20 @@ function Receipts({ items, onUndo }: { items: Extract<ChatItem, { kind: "receipt
 }
 
 /** The chat itself: transcript, composer and notices. Shared by the floating sheet and the /tempo page. */
-export function TempoPanel({ active = true, className = "" }: { active?: boolean; className?: string }) {
+export function TempoPanel({ active = true, voiceEnabled = active, className = "" }: { active?: boolean; voiceEnabled?: boolean; className?: string }) {
   const chat = useTempoChat(active);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const busy = chat.status === "submitted" || chat.status === "streaming";
   const [draft, setDraft] = useState("");
+  const blocked = chat.notice?.kind === "unconfigured" || chat.notice?.kind === "rate-limit";
+  const appendDictation = useCallback((text: string) => {
+    setDraft((current) => {
+      if (current.length >= MAX_MESSAGE_CHARS) return current;
+      const separator = current.length && !/\s$/.test(current) ? " " : "";
+      return (current + separator + text).slice(0, MAX_MESSAGE_CHARS);
+    });
+  }, []);
+  const voice = useVoiceTyping(voiceEnabled && !busy && !blocked, appendDictation);
   const root = useRef<HTMLDivElement>(null);
   // Bumped when the composer gets focus or the keyboard opens/closes, so the latest message stays in view.
   const [viewTick, setViewTick] = useState(0);
@@ -71,6 +82,7 @@ export function TempoPanel({ active = true, className = "" }: { active?: boolean
   useVisualViewport(active, nudge);
   // A tapped suggestion fills the composer to edit; it is not sent.
   const pick = (text: string) => {
+    voice.cancel();
     setDraft(text);
     root.current?.querySelector("textarea")?.focus();
   };
@@ -94,6 +106,7 @@ export function TempoPanel({ active = true, className = "" }: { active?: boolean
 
   const ready = attachments.filter((a) => a.status === "ready" && a.image);
   const submit = (text: string) => {
+    voice.cancel();
     const images = ready.map((a) => ({ mediaType: a.image!.mediaType, dataBase64: a.image!.dataBase64, previewUrl: a.image!.previewUrl }));
     setAttachments((a) => a.filter((x) => x.status === "processing"));
     setDraft("");
@@ -102,7 +115,6 @@ export function TempoPanel({ active = true, className = "" }: { active?: boolean
 
   const last = chat.items[chat.items.length - 1];
   const streamingText = last?.kind === "assistant" && last.state === "streaming" && last.text.length > 0;
-  const blocked = chat.notice?.kind === "unconfigured" || chat.notice?.kind === "rate-limit";
 
   // Group consecutive receipts so three or more fold into "N actions · Undo all".
   type ReceiptItem = Extract<ChatItem, { kind: "receipt" }>;
@@ -178,6 +190,7 @@ export function TempoPanel({ active = true, className = "" }: { active?: boolean
         {chat.notice?.kind === "unconfigured" && <ChatNotice kind="error" title="Tempo isn't set up yet" description="An administrator needs to connect Tempo before it can help. Everything else in PULSE works as usual." />}
       </ChatScroll>
       <div className="pt-2 max-md:pb-[max(0.5rem,var(--tempo-sab,env(safe-area-inset-bottom)))]" onFocusCapture={() => window.setTimeout(nudge, 300)}>
+        {voice.notice && <p role="status" className="px-2 pb-2 text-xs text-muted-foreground">{voice.notice}</p>}
         <PromptComposer
           value={draft}
           onValueChange={setDraft}
@@ -189,6 +202,27 @@ export function TempoPanel({ active = true, className = "" }: { active?: boolean
           placeholder="Ask Tempo"
           maxLength={MAX_MESSAGE_CHARS}
           allowEmpty={ready.length > 0}
+          toolbar={
+            <div className="flex min-w-0 items-center gap-1.5">
+              <button
+                type="button"
+                aria-label={voice.state === "ready" ? "Start voice typing" : "Stop voice typing"}
+                aria-pressed={voice.state !== "ready"}
+                title="Voice typing uses your browser’s dictation service"
+                disabled={!voiceEnabled || blocked || busy || voice.state === "finishing"}
+                onClick={voice.toggle}
+                className={cn(
+                  "flex size-11 shrink-0 items-center justify-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-40 sm:size-8",
+                  voice.state === "ready" ? "text-muted-foreground hover:bg-accent hover:text-foreground" : "bg-primary/10 text-primary",
+                )}
+              >
+                {voice.state === "ready" ? <Mic aria-hidden className="size-4" /> : <MicOff aria-hidden className="size-4" />}
+              </button>
+              <span role="status" className="truncate text-xs text-muted-foreground">
+                {voice.state === "listening" ? "Listening…" : voice.state === "finishing" ? "Transcribing…" : ""}
+              </span>
+            </div>
+          }
           disabled={blocked}
           disabledReason={chat.notice?.kind === "unconfigured" ? "Tempo isn't set up yet." : chat.notice?.kind === "rate-limit" ? chat.notice.description : undefined}
           onFilesSelected={attachments.length < MAX_IMAGES ? addFiles : undefined}

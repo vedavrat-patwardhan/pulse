@@ -4,7 +4,7 @@ import type { Ctx } from "@/lib/context";
 import { InvalidInputError, NotFoundError } from "@/lib/errors";
 import { API_ERROR_STATUS, errorBody, type ApiErrorCode } from "../domain/errors";
 import { rateLimitHeaders, type WindowDecision } from "../domain/rate-limit";
-import { hasScope, type ApiScope } from "../domain/scopes";
+import { hasScope, type RouteScope } from "../domain/scopes";
 import { logAccess, PURGE_PROBABILITY, purgeOldAccessLogs } from "./access-log";
 import { authenticate } from "./authenticate";
 import { consumeRateLimit } from "./rate-limit";
@@ -12,7 +12,7 @@ import { consumeRateLimit } from "./rate-limit";
 export type ApiRouteSpec<T> = {
   /** Logged with every call, e.g. "/api/v1/health/daily". */
   route: string;
-  scope: ApiScope;
+  scope: RouteScope;
   /** Validates the query string; throws ZodError. */
   parse: (params: URLSearchParams) => T;
   run: (ctx: Ctx, input: T) => Promise<unknown>;
