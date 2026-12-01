@@ -423,7 +423,7 @@ const logMeal = defineTool({
 const logWaterTool = defineTool({
   name: "log_water",
   label: "Logging water",
-  description: "Log water drunk, in millilitres (1 glass is about 250 ml). Pass the local date and HH:MM when the user gave a time. If no date or time is supplied, log it now.",
+  description: "Log water in millilitres (1 glass is about 250 ml). Call once per distinct drinking event. Sum servings from the same event. Use the time field whenever the user gives a time, for example time=09:30 for 9:30 a.m. The date field alone does not set the time. Omit time only to log at the current time.",
   schema: S.logWaterInput,
   mutating: true,
   async run(input, { ctx, conversationId, today, now }) {

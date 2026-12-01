@@ -89,7 +89,11 @@ export const logMealInput = z
   .refine((v) => v.foods.length + v.custom_items.length > 0, { message: "Log at least one item." });
 export type LogMealInput = z.infer<typeof logMealInput>;
 
-export const logWaterInput = z.object({ amount_ml: z.number().int().min(1).max(3000), time: hhmm.optional(), date: localDateSchema.optional() });
+export const logWaterInput = z.object({
+  amount_ml: z.number().int().min(1).max(3000),
+  time: hhmm.optional().describe("Local time the water was drunk, in 24-hour HH:MM. Include it when stated."),
+  date: date.optional().describe("Local calendar date. Defaults to today."),
+});
 export type LogWaterToolInput = z.infer<typeof logWaterInput>;
 
 export const startVacationInput = z.object({

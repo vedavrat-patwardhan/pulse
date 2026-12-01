@@ -191,6 +191,22 @@ describe.skipIf(!hasDb)("Tempo", () => {
     expect(await t.db.mealEntry.count({ where: { userId: A.userId, deletedAt: null, meal: { type: "lunch" } } })).toBe(0);
   }, 60_000);
 
+  it("logs distinct water entries once when the model repeats a call in the same turn", async () => {
+    const amount = 247;
+    const { events } = await turn(A, "Yesterday I drank 247 ml of water at 6:10 and 9:30", [
+      { stop_reason: "tool_use", content: [
+        toolUse("log_water", { amount_ml: amount, date: localDate.addDays(today, -1), time: "06:10" }),
+        toolUse("log_water", { amount_ml: amount, date: localDate.addDays(today, -1), time: "6:10" }),
+      ] },
+      { stop_reason: "tool_use", content: [toolUse("log_water", { amount_ml: amount, date: localDate.addDays(today, -1), time: "09:30" })] },
+      { stop_reason: "end_turn", content: [say("Logged both drinks.")] },
+    ]);
+    expect(events.filter((e) => e.type === "tool_end" && e.actionId)).toHaveLength(2);
+    const yesterday = localDate.addDays(today, -1);
+    const rows = (await nutrition.getWaterLogs(A, yesterday)).filter((l) => l.amountMl === amount);
+    expect(rows.map((l) => l.loggedAt)).toEqual([370, 570].map((min) => timeLib.plannedToInstant(yesterday, min, A.tz).toISOString()));
+  }, 60_000);
+
   it("keeps history append-only and replays it byte-for-byte with the same cached prefix", async () => {
     // Conversations idle for more than 12 h are not continued: the next message starts a new one.
     await t.db.assistantConversation.updateMany({ where: { userId: A.userId }, data: { lastMessageAt: new Date(Date.now() - 13 * 3_600_000) } });

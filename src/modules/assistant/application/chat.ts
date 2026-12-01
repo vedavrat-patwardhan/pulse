@@ -19,6 +19,7 @@ import {
   MODEL_OPUS,
 } from "../domain/constants";
 import { buildContextText, undoneLines } from "../domain/context";
+import { parseHHMM } from "../domain/hhmm";
 import { validateImages, type ImageInput } from "../domain/images";
 import { addUsage, callCost, totalInput, ZERO_USAGE, type AdvisorCall, type CallUsage } from "../domain/pricing";
 import { allowedToolNames, routeTurn, SONNET_ROUTE, type Route } from "../domain/model-router";
@@ -32,7 +33,8 @@ import { nowMinute, planLines, routineLines } from "./day-snapshot";
 import { resolveConversation } from "./conversations";
 import { consumeQuota } from "./quota";
 import { apiToolsNamed } from "./tools/api-defs";
-import { TOOL_BY_NAME, TOOLS } from "./tools/registry";
+import { TOOL_BY_NAME, TOOLS, type ToolOutcome } from "./tools/registry";
+import { logWaterInput } from "./tools/schemas";
 
 /** Tempo has no API key configured. The route answers 503 and the UI says so calmly. */
 export class NotConfiguredError extends Error {
@@ -62,6 +64,13 @@ type Row = { role: "user" | "assistant"; content: unknown; displayText?: string 
 type ModelUsage = { call: CallUsage; model: string | null; advisor: AdvisorCall[] };
 
 const jsonClone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+function waterEntryKey(input: unknown, today: string): string | undefined {
+  const parsed = logWaterInput.safeParse(input);
+  if (!parsed.success) return undefined;
+  const { amount_ml, date, time } = parsed.data;
+  return JSON.stringify([date ?? today, time ? parseHHMM(time) : null, amount_ml]);
+}
 
 /** Append-only: new rows get the next seqs; nothing earlier is ever touched. Returns the new message ids. */
 async function appendMessages(ctx: Ctx, conversationId: string, rows: Row[], now: Date, title?: string): Promise<string[]> {
@@ -237,6 +246,7 @@ export async function prepareChat(ctx: Ctx, input: ChatInput, deps: ChatDeps): P
   async function* run(signal?: AbortSignal): AsyncGenerator<ChatEvent, void, void> {
     const elapsed = () => clock() - startedAt;
     const outcomes: ToolOutcomeLine[] = [];
+    const loggedWater = new Map<string, ToolOutcome>();
     let lastRole: "user" | "assistant" = "user";
     let turn: CallUsage = ZERO_USAGE;
     let calls = 0;
@@ -340,9 +350,13 @@ export async function prepareChat(ctx: Ctx, input: ChatInput, deps: ChatDeps): P
         const results: unknown[] = [];
         for (const use of toolUses) {
           const tool = allowed.has(use.name) ? TOOL_BY_NAME.get(use.name) : undefined;
-          const outcome = tool
-            ? await tool.execute(use.input, { ctx, conversationId: conv.id, now: new Date() })
-            : { ok: false, result: { error: "Unknown tool." }, summary: "Unknown tool", actionId: undefined };
+          const key = tool?.name === "log_water" ? waterEntryKey(use.input, today) : undefined;
+          const previous = key ? loggedWater.get(key) : undefined;
+          const outcome = previous
+            ? { ok: true, result: { alreadyLogged: true, entry: previous.result }, summary: "Water entry already logged", actionId: undefined }
+            : await tool?.execute(use.input, { ctx, conversationId: conv.id, now: new Date() })
+              ?? { ok: false, result: { error: "Unknown tool." }, summary: "Unknown tool", actionId: undefined };
+          if (key && outcome.actionId) loggedWater.set(key, outcome);
           const body = JSON.stringify(outcome.result);
           results.push({ type: "tool_result", tool_use_id: use.id, content: body.length > 20_000 ? `${body.slice(0, 20_000)}...` : body, ...(outcome.ok ? {} : { is_error: true }) });
           outcomes.push({ ok: outcome.ok, summary: outcome.summary, changed: Boolean(outcome.actionId) });
