@@ -66,4 +66,14 @@ describe("Tempo voice typing", () => {
     expect(result.current.state).toBe("listening");
     expect(result.current.notice).toBeNull();
   });
+
+  it("offers keyboard dictation when the browser blocks its speech service", () => {
+    vi.stubGlobal("SpeechRecognition", RecognitionDouble);
+    const { result } = renderHook(() => useVoiceTyping(true, vi.fn()));
+    act(() => result.current.toggle());
+    act(() => RecognitionDouble.latest.onerror?.({ error: "service-not-allowed" }));
+    expect(result.current.state).toBe("ready");
+    expect(result.current.notice).toMatch(/browser’s dictation service is unavailable/);
+    expect(result.current.notice).toMatch(/phone’s keyboard/);
+  });
 });

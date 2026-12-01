@@ -18,6 +18,13 @@ test("service worker script is served as JavaScript", async ({ request }) => {
   expect(res.headers()["content-type"]).toMatch(/javascript/);
 });
 
+test("a Pulse document can request microphone access for Tempo", async ({ request }) => {
+  // The Tempo launcher can open from inside any signed-in page without a page navigation.
+  const res = await request.get("/login");
+  expect(res.ok()).toBe(true);
+  expect(res.headers()["permissions-policy"]?.split(",").map((entry) => entry.trim())).toContain("microphone=(self)");
+});
+
 test("offline page renders without auth", async ({ page }) => {
   await page.goto("/offline");
   await expect(page.getByRole("heading", { name: "You're offline" })).toBeVisible();

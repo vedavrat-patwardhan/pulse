@@ -21,7 +21,8 @@ type SpeechWindow = Window & {
 };
 
 function explainError(error: string): string {
-  if (error === "not-allowed" || error === "service-not-allowed") return "Allow microphone access in your browser, then try again.";
+  if (error === "not-allowed") return "Allow microphone access for Pulse in your browser, then try again.";
+  if (error === "service-not-allowed") return "Your browser’s dictation service is unavailable. Try the microphone on your phone’s keyboard.";
   if (error === "audio-capture") return "Your browser couldn’t access a microphone.";
   if (error === "network") return "The browser’s dictation service isn’t reachable. Try again when connected.";
   if (error === "no-speech") return "No speech detected. Tap the microphone to try again.";
