@@ -1,17 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function ServiceWorkerRegister() {
   const [waiting, setWaiting] = useState<ServiceWorker | null>(null);
+  const reloadRequested = useRef(false);
 
   useEffect(() => {
     if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
 
-    let reloading = false;
     const onControllerChange = () => {
-      if (reloading) return;
-      reloading = true;
+      if (!reloadRequested.current) return;
+      reloadRequested.current = false;
       window.location.reload();
     };
     navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
@@ -46,7 +46,10 @@ export function ServiceWorkerRegister() {
       <span className="text-muted-foreground">Update available</span>
       <button
         type="button"
-        onClick={() => waiting.postMessage({ type: "SKIP_WAITING" })}
+        onClick={() => {
+          reloadRequested.current = true;
+          waiting.postMessage({ type: "SKIP_WAITING" });
+        }}
         className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground"
       >
         Reload

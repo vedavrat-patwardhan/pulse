@@ -7,3 +7,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Production releases
+
+After verifying the user's changes, push them to `main` and verify the Netlify production deploy. Follow [docs/operations.md](docs/operations.md) for migration order and deployment checks. Honor requests to hold or preview a release.
