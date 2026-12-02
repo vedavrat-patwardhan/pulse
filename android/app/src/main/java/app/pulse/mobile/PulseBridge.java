@@ -23,6 +23,7 @@ final class PulseBridge {
     private static final int REQUEST_VOICE = 12;
     private final MainActivity activity;
     private final ReminderAlarms alarms;
+    private final ReminderLogs logs;
     private Reply notificationReply;
     private Reply voiceReply;
 
@@ -39,6 +40,7 @@ final class PulseBridge {
     PulseBridge(MainActivity activity, WebView web, ReminderAlarms alarms) {
         this.activity = activity;
         this.alarms = alarms;
+        logs = new ReminderLogs(activity);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
             WebViewCompat.addWebMessageListener(web, "PulseAndroid", Collections.singleton(MainActivity.ORIGIN),
                     (view, message, origin, mainFrame, proxy) -> {
@@ -54,6 +56,13 @@ final class PulseBridge {
             Reply reply = new Reply(request.getInt("id"), proxy);
             switch (request.getString("command")) {
                 case "reminderStatus" -> reply.send(status());
+                case "testReminder" -> reply.send(alarms.sendTest());
+                case "pendingReminderLogs" -> reply.send(logs.pending(request.getString("value")));
+                case "acknowledgeReminderLogs" -> {
+                    var value = request.getJSONObject("value");
+                    logs.acknowledge(value.getString("owner"), value.getJSONArray("ids"));
+                    reply.send(true);
+                }
                 case "syncReminders" -> {
                     alarms.save(request.getJSONObject("value"));
                     reply.send(status());
@@ -79,7 +88,8 @@ final class PulseBridge {
 
     private JSONObject status() throws JSONException {
         return new JSONObject().put("notifications", alarms.notificationsAllowed())
-                .put("exact", alarms.exactAlarmsAllowed()).put("configured", alarms.configured());
+                .put("exact", alarms.exactAlarmsAllowed()).put("configured", alarms.configured())
+                .put("actions", true).put("nextReminder", alarms.nextReminder());
     }
 
     private Uri packageUri() {

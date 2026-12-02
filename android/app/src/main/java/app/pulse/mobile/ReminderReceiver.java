@@ -10,6 +10,8 @@ public final class ReminderReceiver extends BroadcastReceiver {
         var reminders = new ReminderAlarms(context);
         if (ReminderAlarms.ACTION_RING.equals(intent.getAction())) {
             reminders.deliver(intent.getLongExtra("time", 0));
+        } else if (ReminderAlarms.ACTION_LOG.equals(intent.getAction()) || ReminderAlarms.ACTION_SNOOZE.equals(intent.getAction())) {
+            reminders.performAction(intent);
         } else {
             reminders.reschedule();
         }

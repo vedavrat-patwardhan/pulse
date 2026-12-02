@@ -2,7 +2,8 @@
 
 import { cn } from "@/lib/utils";
 import { useCallback, useRef, useState } from "react";
-import { Mic, MicOff } from "lucide-react";
+import dynamic from "next/dynamic";
+import { Mic, MicOff, NotebookPen } from "lucide-react";
 import { ActionReceipts, type Receipt } from "@/components/action-receipt";
 import { AttachmentChip } from "@/components/attachment-chip";
 import { ChatNotice } from "@/components/chat-notice";
@@ -12,6 +13,7 @@ import { StreamingText } from "@/components/streaming-answer";
 import { ThinkingIndicator } from "@/components/thinking-indicator";
 import { ToolCall } from "@/components/tool-call";
 import { MAX_IMAGES, MAX_MESSAGE_CHARS, UNDO_WINDOW_MS } from "@/modules/assistant/domain/constants";
+import { asksToLogDay } from "@/modules/assistant/domain/day-log";
 import { formatUsd } from "@/modules/assistant/domain/pricing";
 import { prepareImage, type PreparedImage } from "./image-resize";
 import { TempoAvatar } from "./tempo-avatar";
@@ -21,6 +23,7 @@ import { useVoiceTyping } from "./use-voice-typing";
 import { useVisualViewport } from "./use-visual-viewport";
 
 const SUGGESTIONS = ["Remove my 4 PM snack", "Log 2 rotis and aloo sabzi for lunch", "I'm on vacation next week", "How did I sleep this week?"];
+const DayLogSheet = dynamic(() => import("./day-log-sheet").then((module) => module.DayLogSheet));
 
 type Attachment = { id: string; name: string; status: "processing" | "ready" | "error"; image?: PreparedImage; error?: string };
 
@@ -66,6 +69,7 @@ export function TempoPanel({ active = true, voiceEnabled = active, className = "
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const busy = chat.status === "submitted" || chat.status === "streaming";
   const [draft, setDraft] = useState("");
+  const [dayLog, setDayLog] = useState<{ open: boolean; text: string; auto: boolean; key: number }>();
   const blocked = chat.notice?.kind === "unconfigured" || chat.notice?.kind === "rate-limit";
   const appendDictation = useCallback((text: string) => {
     setDraft((current) => {
@@ -74,7 +78,7 @@ export function TempoPanel({ active = true, voiceEnabled = active, className = "
       return (current + separator + text).slice(0, MAX_MESSAGE_CHARS);
     });
   }, []);
-  const voice = useVoiceTyping(voiceEnabled && !busy && !blocked, appendDictation);
+  const voice = useVoiceTyping(voiceEnabled && !busy && !blocked && !dayLog?.open, appendDictation);
   const root = useRef<HTMLDivElement>(null);
   // Bumped when the composer gets focus or the keyboard opens/closes, so the latest message stays in view.
   const [viewTick, setViewTick] = useState(0);
@@ -105,7 +109,18 @@ export function TempoPanel({ active = true, voiceEnabled = active, className = "
     });
 
   const ready = attachments.filter((a) => a.status === "ready" && a.image);
+  const openDayLog = (text: string, auto: boolean) => {
+    voice.cancel();
+    setDayLog((current) => current && !auto && !text
+      ? { ...current, open: true }
+      : { open: true, text, auto, key: (current?.key ?? 0) + 1 });
+  };
   const submit = (text: string) => {
+    if (attachments.length === 0 && asksToLogDay(text)) {
+      openDayLog(text, true);
+      setDraft("");
+      return;
+    }
     voice.cancel();
     const images = ready.map((a) => ({ mediaType: a.image!.mediaType, dataBase64: a.image!.dataBase64, previewUrl: a.image!.previewUrl }));
     setAttachments((a) => a.filter((x) => x.status === "processing"));
@@ -203,7 +218,7 @@ export function TempoPanel({ active = true, voiceEnabled = active, className = "
           maxLength={MAX_MESSAGE_CHARS}
           allowEmpty={ready.length > 0}
           toolbar={
-            <div className="flex min-w-0 items-center gap-1.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <button
                 type="button"
                 aria-label={voice.state === "ready" ? "Start voice typing" : "Stop voice typing"}
@@ -217,6 +232,10 @@ export function TempoPanel({ active = true, voiceEnabled = active, className = "
                 )}
               >
                 {voice.state === "ready" ? <Mic aria-hidden className="size-4" /> : <MicOff aria-hidden className="size-4" />}
+              </button>
+              <button type="button" onClick={() => openDayLog(draft, false)} disabled={busy}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-primary outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-40">
+                <NotebookPen aria-hidden className="size-3.5" /> Log my day
               </button>
               <span role="status" className="truncate text-xs text-muted-foreground">
                 {voice.state === "listening" ? "Listening…" : voice.state === "finishing" ? "Transcribing…" : ""}
@@ -245,6 +264,8 @@ export function TempoPanel({ active = true, voiceEnabled = active, className = "
           }
         />
       </div>
+      {dayLog && <DayLogSheet key={dayLog.key} open={dayLog.open} initialText={dayLog.text} autoReview={dayLog.auto}
+        onOpenChange={(open) => setDayLog((current) => current ? { ...current, open } : current)} />}
     </div>
   );
 }

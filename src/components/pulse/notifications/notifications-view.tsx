@@ -64,7 +64,7 @@ export function NotificationsView({
 
   return (
     <div className="space-y-8">
-      {android ? <AndroidReminderSettings /> : <PushStatus deviceCount={deviceCount} />}
+      {android ? <AndroidReminderSettings tz={tz} /> : <PushStatus deviceCount={deviceCount} />}
       <PauseControls pausedUntil={pausedUntil} tz={tz} />
       <QuietHoursSection quietHours={quietHours} />
       {groupRules(rules).map((group) => (

@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import org.junit.Test;
 
 public final class ReminderScheduleTest {
@@ -61,6 +62,21 @@ public final class ReminderScheduleTest {
         assertEquals(EnumSet.of(WATER), schedule.dueAt(at("2026-12-01T10:00:00Z"), at("2026-12-01T10:01:00Z")));
         assertTrue(schedule.dueAt(at("2026-12-01T10:30:00Z"), at("2026-12-01T10:31:00Z")).isEmpty());
         assertNull(new ReminderSchedule(UTC, List.of(), null, List.of()).nextAfter(at("2026-12-01T00:00:00Z")));
+    }
+
+    @Test
+    public void snoozeDelaysOnlyItsOwnReminderAndRespectsQuietHours() {
+        var schedule = new ReminderSchedule(UTC, List.of(
+                rule(WATER, 540, 1140, 60, ALL_DAYS),
+                rule(WALK, 607, 1050, 60, ALL_DAYS)),
+                new ReminderSchedule.QuietHours(1110, 390), List.of());
+        var snoozed = Map.of(WATER, at("2026-12-04T10:10:00Z"));
+        assertEquals(new ReminderSchedule.Slot(at("2026-12-04T10:07:00Z"), EnumSet.of(WALK)),
+                schedule.nextAfter(at("2026-12-04T09:59:00Z"), snoozed));
+        assertEquals(new ReminderSchedule.Slot(at("2026-12-04T10:10:00Z"), EnumSet.of(WATER)),
+                schedule.nextAfter(at("2026-12-04T10:07:00Z"), snoozed));
+        assertEquals(new ReminderSchedule.Slot(at("2026-12-05T09:00:00Z"), EnumSet.of(WATER)),
+                schedule.nextAfter(at("2026-12-04T18:25:00Z"), Map.of(WATER, at("2026-12-04T18:35:00Z"))));
     }
 
     private static ReminderSchedule.Rule rule(ReminderSchedule.Kind kind, int from, int until, int every, int days) {

@@ -7,7 +7,9 @@ import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.EnumSet;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 record ReminderSchedule(ZoneId zone, List<Rule> rules, QuietHours quiet, List<Vacation> vacations) {
     enum Kind { WATER, WALK }
@@ -25,10 +27,16 @@ record ReminderSchedule(ZoneId zone, List<Rule> rules, QuietHours quiet, List<Va
     }
 
     Slot nextAfter(Instant now) {
+        return nextAfter(now, Collections.emptyMap());
+    }
+
+    Slot nextAfter(Instant now, Map<Kind, Instant> snoozes) {
         Instant earliest = null;
         var kinds = EnumSet.noneOf(Kind.class);
         for (Rule rule : rules) {
-            Instant time = nextTime(rule, now);
+            Instant snoozed = snoozes.get(rule.kind());
+            Instant time = snoozed != null && snoozed.isAfter(now) && canPrompt(rule, snoozed)
+                    ? snoozed : nextTime(rule, now);
             if (time == null) continue;
             if (earliest == null || time.isBefore(earliest)) {
                 earliest = time;
@@ -37,6 +45,17 @@ record ReminderSchedule(ZoneId zone, List<Rule> rules, QuietHours quiet, List<Va
             if (time.equals(earliest)) kinds.add(rule.kind());
         }
         return earliest == null ? null : new Slot(earliest, kinds);
+    }
+
+    boolean canPrompt(Kind kind, Instant at) {
+        return rules.stream().anyMatch(rule -> rule.kind() == kind && canPrompt(rule, at));
+    }
+
+    private boolean canPrompt(Rule rule, Instant at) {
+        var local = at.atZone(zone);
+        int day = local.getDayOfWeek().getValue() % 7;
+        return !at.isBefore(rule.snoozedUntil()) && vacationOn(local.toLocalDate()) == null
+                && (rule.days() & (1 << day)) != 0 && !quietAt(rule, local.getHour() * 60 + local.getMinute());
     }
 
     EnumSet<Kind> dueAt(Instant scheduled, Instant now) {

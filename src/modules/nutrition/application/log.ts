@@ -199,6 +199,34 @@ export async function logSavedMeal(ctx: Ctx, input: LogSavedMealInput): Promise<
   return { mealId, count: built.length };
 }
 
+/** Save one reviewed meal at its reported time. The reviewer supplies a stable id for its food entries. */
+export async function logReviewedMeal(ctx: Ctx, input: {
+  id: string; date: string; type: MealType; at: Date;
+  food: { name: string; kcal: number; proteinG: number; carbsG: number; fatG: number }[];
+}): Promise<{ mealId: string }> {
+  const entries = input.food.map((custom, index) => logFoodSchema.parse({
+    id: deriveId(input.id, index), localDate: input.date, mealType: input.type,
+    custom, quantity: 1, unit: "serving",
+  }));
+  const built = await buildEntries(ctx.userId, entries);
+  return db.$transaction(async (tx) => {
+    const existing = await tx.mealEntry.findFirst({
+      where: { id: entries[0]!.id, userId: ctx.userId }, select: { mealId: true },
+    });
+    if (existing) return existing;
+    const mealId = await ensureMeal(tx, ctx.userId, input.date, input.type, input.at);
+    await tx.mealEntry.createMany({
+      data: built.map((row, index) => entryData(ctx.userId, mealId, entries[index]!.id, row, input.at)),
+      skipDuplicates: true,
+    });
+    const saved = await tx.mealEntry.findFirst({
+      where: { id: entries[0]!.id, userId: ctx.userId, mealId }, select: { mealId: true },
+    });
+    if (!saved) throw new NotFoundError("Meal entry");
+    return saved;
+  }, TX_OPTS);
+}
+
 /** "Repeat yesterday's lunch": copies the source entries (snapshots as logged) into the target meal. */
 export async function copyMeal(ctx: Ctx, input: CopyMealInput): Promise<{ mealId: string; count: number }> {
   const data = copyMealSchema.parse(input);

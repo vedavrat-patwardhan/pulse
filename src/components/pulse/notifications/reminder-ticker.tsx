@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { androidReminderSettingsAction, checkDueRemindersAction } from "@/app/(app)/me/notifications/actions";
 import { toast } from "@/components/toast-stack";
 import { isPushActiveOnDevice } from "@/components/pwa/push";
-import { ANDROID_REMINDERS_CHANGED, ANDROID_RESUMED, androidRequest, inPulseAndroid, type AndroidReminderStatus } from "../android-bridge";
+import { ANDROID_REMINDERS_CHANGED, ANDROID_REMINDER_STATUS, ANDROID_RESUMED, androidRequest, inPulseAndroid, type AndroidReminderStatus } from "../android-bridge";
 
 const EVERY_MS = 60_000;
 
@@ -31,7 +31,10 @@ export function ReminderTicker() {
       syncing = true;
       try {
         const settings = await androidReminderSettingsAction();
-        if (!cancelled && settings.ok) await androidRequest("syncReminders", settings.data);
+        if (!cancelled && settings.ok) {
+          const status = await androidRequest<AndroidReminderStatus>("syncReminders", settings.data);
+          if (!cancelled && status) window.dispatchEvent(new CustomEvent(ANDROID_REMINDER_STATUS, { detail: status }));
+        }
       } catch {
         // Android keeps its last saved schedule while offline.
       } finally {

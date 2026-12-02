@@ -8,6 +8,7 @@ import { Sidebar, type SidebarItem } from "@/components/sidebar";
 import { Toaster } from "@/components/toast-stack";
 import { SessionUserProvider } from "@/offline/session-user";
 import "./install/install-store";
+import { AndroidReminderLogs } from "./notifications/android-reminder-logs";
 import { ReminderTicker } from "./notifications/reminder-ticker";
 import { TempoLauncher } from "./tempo/tempo-launcher";
 import { BottomTabs } from "./bottom-tabs";
@@ -115,6 +116,7 @@ export function AppShell({ email, userId, children }: { email: string | null; us
       <Toaster position="top-center" />
       {/* In-app reminder fallback while PULSE is open (devices without push). */}
       <ReminderTicker />
+      <AndroidReminderLogs userId={userId} />
       <TempoLauncher />
     </Sidebar>
     </SessionUserProvider>

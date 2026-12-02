@@ -163,6 +163,7 @@ public final class MainActivity extends Activity {
             if (isPulseOrigin(uri) && ("/login".equals(uri.getPath()) || "/auth/signout".equals(uri.getPath()))) {
                 alarms.clear();
             }
+            if (isPulseOrigin(uri) && "/auth/signout".equals(uri.getPath())) new ReminderLogs(MainActivity.this).clear();
         }
 
         @Override

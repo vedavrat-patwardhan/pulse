@@ -4,9 +4,12 @@ type AndroidBridge = {
 };
 type AndroidWindow = Window & { PulseAndroid?: AndroidBridge };
 
-export type AndroidReminderStatus = { notifications: boolean; exact: boolean; configured: boolean };
+export type AndroidReminderStatus = {
+  notifications: boolean; exact: boolean; configured: boolean; actions?: boolean; nextReminder?: number;
+};
 export const ANDROID_RESUMED = "pulse:android-resumed";
 export const ANDROID_REMINDERS_CHANGED = "pulse:android-reminders-changed";
+export const ANDROID_REMINDER_STATUS = "pulse:android-reminder-status";
 
 export function inPulseAndroid() {
   return typeof window !== "undefined" && typeof (window as AndroidWindow).PulseAndroid?.postMessage === "function";

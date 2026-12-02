@@ -74,7 +74,7 @@ function RowExtras({ activity: a, date, meals }: Pick<RowProps, "activity" | "da
 function RowBody({ activity: a, date, tz, onOpen }: Pick<RowProps, "activity" | "date" | "tz" | "onOpen">) {
   const delta = deltaMinutes(a, date, tz);
   const actual = a.actualStartAt
-    ? `${formatClock(a.actualStartAt, tz)}${a.actualEndAt ? ` → ${formatClock(a.actualEndAt, tz)}` : " →"}`
+    ? `${formatClock(a.actualStartAt, tz)}${a.actualEndAt ? ` → ${formatClock(a.actualEndAt, tz)}` : a.status === "completed" ? "" : " →"}`
     : null;
   return (
     <button
