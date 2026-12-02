@@ -92,7 +92,7 @@ async function toTimelineWorkout(ctx: Ctx, plan: ScheduledSession | null): Promi
   };
 }
 
-export async function loadToday(ctx: Ctx, date: string) {
+export async function loadToday(ctx: Ctx, date: string, weekRequest = getWeek(ctx, weekStartOf(date))) {
   const serverNow = Date.now();
   const today = todayIn(ctx.tz, new Date(serverNow));
   const weekStart = weekStartOf(date);
@@ -102,7 +102,7 @@ export async function loadToday(ctx: Ctx, date: string) {
   const scheduledWorkout = settle("training schedule", async () => toTimelineWorkout(ctx, await scheduledRequest));
 
   if (date > today) {
-    const day = await getWeek(ctx, weekStart).then((week) => week.find((entry) => entry.localDate === date));
+    const day = await weekRequest.then((week) => week.find((entry) => entry.localDate === date));
     const activities = day?.activities ?? [];
     const vacation = day?.onVacation ?? false;
     const [workout, routine] = await Promise.all([
@@ -119,7 +119,7 @@ export async function loadToday(ctx: Ctx, date: string) {
   const dayRequest = getDay(ctx, date);
   const [day, week, nutrition, checkIn, sleep, steps, pain, training, workouts, workout, routine] = await Promise.all([
     dayRequest,
-    getWeek(ctx, weekStart),
+    weekRequest,
     settle("nutrition", async () => {
       const n = await getNutritionDay(ctx, { localDate: date });
       return {

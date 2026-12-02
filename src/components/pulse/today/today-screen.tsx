@@ -41,7 +41,10 @@ function seed(initial: TodayPayload) {
   return { initial, days: new Map([[initial.date, initial]]) };
 }
 
-export function TodayScreen({ initial }: { initial: TodayPayload }) {
+export function TodayScreen({ initial, prefetched }: {
+  initial: TodayPayload;
+  prefetched?: { date: string; payload: Promise<TodayPayload | null> };
+}) {
   const requested = useSearchParams().get("date");
   const now = useNow();
   const today = now ? todayIn(initial.tz, now) : initial.today;
@@ -60,21 +63,25 @@ export function TodayScreen({ initial }: { initial: TodayPayload }) {
     const key = `${initial.serverNow}:${day}`;
     let request = requests.current.get(key);
     if (!request) {
-      request = getDate(day).then((payload) => {
-        setCache((previous) => {
-          if (previous.initial !== initial) return previous;
-          const days = new Map(previous.days);
-          days.delete(day);
-          days.set(day, payload);
-          while (days.size > CACHE_LIMIT) days.delete(days.keys().next().value!);
-          return { initial, days };
-        });
-        return payload;
-      }).finally(() => requests.current.delete(key));
+      const fromPage = day === prefetched?.date ? prefetched.payload : null;
+      request = Promise.resolve(fromPage)
+        .then((payload) => payload && Date.now() - payload.serverNow < FRESH_MS ? payload : getDate(day))
+        .then((payload) => {
+          setCache((previous) => {
+            if (previous.initial !== initial) return previous;
+            const days = new Map(previous.days);
+            days.delete(day);
+            days.set(day, payload);
+            while (days.size > CACHE_LIMIT) days.delete(days.keys().next().value!);
+            return { initial, days };
+          });
+          return payload;
+        })
+        .finally(() => requests.current.delete(key));
       requests.current.set(key, request);
     }
     return request;
-  }, [initial, setCache]);
+  }, [initial, prefetched, setCache]);
 
   const lastLoaded = available?.serverNow;
   useEffect(() => {
@@ -91,18 +98,23 @@ export function TodayScreen({ initial }: { initial: TodayPayload }) {
   const ready = available !== undefined;
   useEffect(() => {
     if (!ready) return;
-    // Preview the next two upcoming days. Opening Today keeps this independent of the router cache.
+    let active = true;
     const next = addDays(date < today ? today : date, 1);
-    const timer = window.setTimeout(() => {
-      const nearby = [next, addDays(next, 1)];
+    const timer = window.setTimeout(async () => {
+      const nearby = [next];
       if (warmPrevious) nearby.push(previous);
+      nearby.push(addDays(next, 1));
       if (warmEarlier) nearby.push(addDays(previous, -1));
       for (const day of nearby) {
+        if (!active) break;
         const cached = cache.days.get(day);
-        if (!cached || Date.now() - cached.serverNow >= FRESH_MS) void load(day).catch(() => undefined);
+        if (!cached || Date.now() - cached.serverNow >= FRESH_MS) await load(day).catch(() => undefined);
       }
     }, 150);
-    return () => window.clearTimeout(timer);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
   }, [cache.days, date, load, previous, ready, today, warmEarlier, warmPrevious]);
 
   function select(day: string) {
