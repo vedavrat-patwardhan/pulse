@@ -87,19 +87,23 @@ export function TodayScreen({ initial }: { initial: TodayPayload }) {
   const previous = addDays(date, -1);
   const weekIndex = (weekdayOf(date) + 6) % 7;
   const warmPrevious = available?.kind === "day" && available.weekPct[weekIndex - 1] != null;
+  const warmEarlier = available?.kind === "day" && available.weekPct[weekIndex - 2] != null;
   const ready = available !== undefined;
   useEffect(() => {
     if (!ready) return;
     // Preview the next two upcoming days. Opening Today keeps this independent of the router cache.
     const next = addDays(date < today ? today : date, 1);
     const timer = window.setTimeout(() => {
-      for (const day of [next, addDays(next, 1), ...(warmPrevious ? [previous] : [])]) {
+      const nearby = [next, addDays(next, 1)];
+      if (warmPrevious) nearby.push(previous);
+      if (warmEarlier) nearby.push(addDays(previous, -1));
+      for (const day of nearby) {
         const cached = cache.days.get(day);
         if (!cached || Date.now() - cached.serverNow >= FRESH_MS) void load(day).catch(() => undefined);
       }
     }, 150);
     return () => window.clearTimeout(timer);
-  }, [cache.days, date, load, previous, ready, today, warmPrevious]);
+  }, [cache.days, date, load, previous, ready, today, warmEarlier, warmPrevious]);
 
   function select(day: string) {
     if (!isLocalDate(day) || day === date) return;

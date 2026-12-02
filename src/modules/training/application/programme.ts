@@ -369,9 +369,13 @@ export async function getPlanForDate(ctx: Ctx, localDate: string) {
 }
 
 /** The programme's session for a date: template plus that week's prescription, or null. */
-export async function getScheduledSession(ctx: Ctx, rawInput: { localDate: string } | string): Promise<ScheduledSession | null> {
+export async function getScheduledSession(
+  ctx: Ctx,
+  rawInput: { localDate: string } | string,
+  options?: { plan?: ReturnType<typeof getPlanForDate>; includeRunGuard?: boolean },
+): Promise<ScheduledSession | null> {
   const { localDate } = scheduledSessionSchema.parse(typeof rawInput === "string" ? { localDate: rawInput } : rawInput);
-  const plan = await getPlanForDate(ctx, localDate);
+  const plan = await (options?.plan ?? getPlanForDate(ctx, localDate));
   if (!plan) return null;
   const weekNumber = weekNumberOn(fromDbDate(plan.startDate), localDate, plan.weeks);
   if (weekNumber == null) return null;
@@ -392,7 +396,7 @@ export async function getScheduledSession(ctx: Ctx, rawInput: { localDate: strin
   if (!template) return null;
   const prescription = (ws.prescription as Json | null) ?? null;
   let runGuard: ScheduledSession["runGuard"] = null;
-  if (template.kind === "run") {
+  if (template.kind === "run" && options?.includeRunGuard !== false) {
     // A pain-read failure must not hide the session: the guard is advice, not a gate.
     const pain = await recentPainForRunGuard(ctx).catch(() => []);
     const guard = runProgressionGuard({
