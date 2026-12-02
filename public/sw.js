@@ -13,7 +13,7 @@
  * `notificationclick` focuses an open PULSE window or opens the target page.
  * Updates wait until the page posts { type: "SKIP_WAITING" } so a workout is never interrupted.
  */
-const CACHE_VERSION = "v2";
+const CACHE_VERSION = "v3";
 const STATIC_CACHE = `pulse-static-${CACHE_VERSION}`;
 const PAGE_CACHE = `pulse-pages-${CACHE_VERSION}`;
 const PRECACHE = [
