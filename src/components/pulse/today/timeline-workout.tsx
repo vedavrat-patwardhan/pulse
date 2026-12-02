@@ -1,0 +1,142 @@
+import Link from "next/link";
+import { ChevronDown } from "lucide-react";
+import { formatMinute } from "@/lib/time";
+import { CATEGORY_LABEL, type Category } from "../category-meta";
+import { FlowSteps, WorkoutStartButton } from "../training/coach-ui";
+import { repRange } from "../training/format";
+import { KIND_LABEL, sessionHref } from "../training/routes";
+import { durationLabel, sortActivities } from "./activity-model";
+import { workoutMinute, workoutSlot, type TimelineBlock, type TimelineExercise, type TimelineWorkout } from "./timeline-workout-model";
+
+function secondsLabel(seconds: number) {
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return [minutes ? `${minutes} min` : null, remainder ? `${remainder} s` : null].filter(Boolean).join(" ");
+}
+
+function ExerciseList({ exercises }: { exercises: TimelineExercise[] }) {
+  return (
+    <ol className="divide-y divide-border border-y border-border">
+      {exercises.map((exercise, index) => {
+        const reps = repRange(exercise.repsMin ?? null, exercise.repsMax ?? null);
+        return (
+          <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2 text-sm">
+            <div className="min-w-0 [overflow-wrap:anywhere]">
+              <p className="font-medium">{exercise.name}</p>
+              {exercise.notes && <p className="text-muted-foreground">{exercise.notes}</p>}
+            </div>
+            <p className="tabular-nums text-muted-foreground">
+              {exercise.sets && exercise.sets > 1 ? `${exercise.sets} × ` : null}
+              {exercise.seconds ? secondsLabel(exercise.seconds) : reps ? `${reps} reps` : null}
+              {exercise.restSec ? ` · ${secondsLabel(exercise.restSec)} rest` : null}
+            </p>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Details({ children, label = "See exercises" }: { children: React.ReactNode; label?: string }) {
+  return (
+    <details className="group/details mt-1">
+      <summary className="flex min-h-10 w-fit cursor-pointer list-none items-center gap-1.5 text-sm font-medium text-primary [&::-webkit-details-marker]:hidden">
+        <ChevronDown aria-hidden className="size-4 group-open/details:rotate-180" />
+        {label}
+      </summary>
+      <div className="pb-2">{children}</div>
+    </details>
+  );
+}
+
+export function RoutineDetails({ block, exercises }: { block: TimelineBlock; exercises?: TimelineExercise[] }) {
+  return (
+    <>
+      {block.description && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground [overflow-wrap:anywhere]">{block.description}</p>}
+      {!!exercises?.length && <Details><ExerciseList exercises={exercises} /></Details>}
+    </>
+  );
+}
+
+export function WorkoutRow({ workout, minute, date, today }: { workout: TimelineWorkout; minute: number | null; date: string; today: string }) {
+  const { flow, summary, exercises, session } = workout;
+  const hasDetails = flow !== null || exercises.length > 0;
+  return (
+    <li className="border-b border-border bg-primary/5 px-3 py-3 sm:px-4">
+      <div className="flex items-start gap-3">
+        <span className="w-12 shrink-0 pt-0.5 text-[13px] text-muted-foreground tabular-nums">{minute === null ? "—" : formatMinute(minute)}</span>
+        <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+          <p className="font-medium">{workout.title}</p>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">
+            {KIND_LABEL[workout.kind] ?? "Workout"}
+            {workout.durationMin !== null && ` · ${durationLabel(workout.durationMin)}`}
+            {minute === null && workout.kind !== "rest" && " · Time not set"}
+          </p>
+          {summary && <p className="mt-1 text-sm text-muted-foreground">{summary}</p>}
+          {hasDetails && (
+            <Details label={workout.kind === "yoga" ? "See yoga sequence" : undefined}>
+              {flow ? <FlowSteps flow={flow} /> : <ExerciseList exercises={exercises} />}
+            </Details>
+          )}
+          {date === today && !session && flow && <div className="mt-2"><WorkoutStartButton id={workout.id} kind={flow.kind} date={date} /></div>}
+          {date === today && session?.status === "in_progress" && (
+            <Link className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-primary" href={sessionHref(workout.kind, session.id)}>Resume workout</Link>
+          )}
+        </div>
+      </div>
+    </li>
+  );
+}
+
+type PreviewBlock = TimelineBlock & { sortOrder: number; isOptional: boolean };
+
+export function UpcomingTimeline({ date, today, activities, workout, routine, vacation }: {
+  date: string;
+  today: string;
+  activities: PreviewBlock[];
+  workout: TimelineWorkout | null;
+  routine: Record<string, TimelineExercise[]>;
+  vacation: boolean;
+}) {
+  const slot = workout ? workoutSlot(activities, workout) : undefined;
+  const minute = workout ? workoutMinute(activities, workout, slot) : null;
+  const rows = sortActivities(activities).filter((block) => block.id !== slot);
+  const position = minute === null ? -1 : rows.findIndex((block) => block.plannedStartMinute >= minute);
+  const workoutRow = workout && <WorkoutRow key="workout" workout={workout} minute={minute} date={date} today={today} />;
+  return (
+    <section aria-label="Timeline">
+      <h2 className="mb-3 text-[12px] font-medium tracking-wide text-muted-foreground uppercase">Timeline</h2>
+      {vacation && <p className="mb-3 text-sm text-muted-foreground">You’re on vacation this day.</p>}
+      {rows.length === 0 && !workout && !vacation && <p className="border-t border-border pt-4 text-sm text-muted-foreground">Nothing is scheduled for this day.</p>}
+      <ul className="border-t border-border">
+        {rows.map((block, index) => (
+          <ActivityWithWorkout key={block.id} block={block} exercises={routine[block.category]} workout={index === position ? workoutRow : null} />
+        ))}
+        {position < 0 && workoutRow}
+      </ul>
+    </section>
+  );
+}
+
+function ActivityWithWorkout({ block, exercises, workout }: {
+  block: PreviewBlock;
+  exercises?: TimelineExercise[];
+  workout: React.ReactNode;
+}) {
+  return (
+    <>
+      {workout}
+      <li className="flex gap-3 border-b border-border px-3 py-3 sm:px-4">
+        <span className="w-12 shrink-0 pt-0.5 text-[13px] text-muted-foreground tabular-nums">{formatMinute(block.plannedStartMinute)}</span>
+        <div className="min-w-0 flex-1">
+          <p className="text-[15px] [overflow-wrap:anywhere]">{block.title}</p>
+          <p className="mt-0.5 text-[13px] text-muted-foreground tabular-nums">
+            {CATEGORY_LABEL[block.category as Category]} · {durationLabel(block.plannedEndMinute - block.plannedStartMinute)}
+            {block.isOptional && " · Optional"}
+          </p>
+          <RoutineDetails block={block} exercises={exercises} />
+        </div>
+      </li>
+    </>
+  );
+}

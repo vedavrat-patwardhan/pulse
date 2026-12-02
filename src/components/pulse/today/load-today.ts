@@ -1,0 +1,174 @@
+import "server-only";
+
+import type { Ctx } from "@/lib/context";
+import { db } from "@/lib/db";
+import { todayIn } from "@/lib/time";
+import { getDay, getWeek } from "@/modules/day";
+import { summarizeDay } from "@/modules/day/domain/summary";
+import { getNutritionDay } from "@/modules/nutrition";
+import { getCheckIn, getPainWarnings } from "@/modules/recovery";
+import { getSleepRange } from "@/modules/sleep";
+import { getStepsRange } from "@/modules/steps";
+import { getActiveSession, getScheduledSession, type ScheduledSession } from "@/modules/training";
+import { listWorkoutsForDay, resolveTemplateFor } from "@/modules/training/application/sessions";
+import { adjustSets } from "@/modules/training/domain/programme";
+import { estimateFlowMinutes, readFlow } from "@/modules/training/domain/flow";
+import { buildTimeline, type RunPrescription } from "@/modules/training/domain/run";
+import { weekStartOf } from "./activity-model";
+import { workoutSlot, type TimelineBlock, type TimelineWorkout } from "./timeline-workout-model";
+import type { Loaded, TodayExtras } from "./today-model";
+
+async function settle<T>(label: string, work: () => Promise<T>): Promise<Loaded<T>> {
+  try {
+    return { ok: true, data: await work() };
+  } catch (error) {
+    console.error(`[today] failed to load ${label}:`, error instanceof Error ? error.message : error);
+    return { ok: false };
+  }
+}
+
+type GuidedStep = { exerciseId: string; durationSec: number; notes?: string };
+function guidedSteps(prescription: unknown): GuidedStep[] {
+  if (!prescription || typeof prescription !== "object" || !("steps" in prescription) || !Array.isArray(prescription.steps)) return [];
+  return prescription.steps.filter((step) => step && typeof step.exerciseId === "string" && typeof step.durationSec === "number");
+}
+
+async function exerciseNames(ctx: Ctx, steps: GuidedStep[]) {
+  if (!steps.length) return new Map<string, string>();
+  const exercises = await db.exercise.findMany({
+    where: { id: { in: steps.map((step) => step.exerciseId) }, OR: [{ userId: null }, { userId: ctx.userId }] },
+    select: { id: true, name: true },
+  });
+  return new Map(exercises.map(({ id, name }) => [id, name]));
+}
+
+function guidedDetails(steps: GuidedStep[], names: Map<string, string>) {
+  return steps.flatMap((step) => {
+    const name = names.get(step.exerciseId);
+    return name ? [{ name, seconds: step.durationSec, notes: step.notes }] : [];
+  });
+}
+
+async function getRoutineSteps(ctx: Ctx, date: string, blocks: TimelineBlock[], workout: TimelineWorkout | null) {
+  const kinds = [...new Set(blocks.map((block) => block.category))].filter(
+    (kind) => kind === "yoga" || kind === "mobility" || kind === "breathwork",
+  );
+  const slot = workout ? workoutSlot(blocks, workout) : undefined;
+  const routines = await Promise.all(kinds.map(async (kind) => {
+    if (!blocks.some((block) => block.category === kind && block.id !== slot)) return [kind, []] as const;
+    const resolved = await resolveTemplateFor(ctx, date, kind);
+    return [kind, guidedSteps(resolved?.prescription)] as const;
+  }));
+  const names = await exerciseNames(ctx, routines.flatMap(([, steps]) => steps));
+  return Object.fromEntries(routines.map(([kind, steps]) => [kind, guidedDetails([...steps], names)]));
+}
+
+async function toTimelineWorkout(ctx: Ctx, plan: ScheduledSession | null): Promise<TimelineWorkout | null> {
+  if (!plan) return null;
+  const { template } = plan;
+  const prescription = { ...(template.prescription ?? {}), ...(plan.prescription ?? {}) };
+  const flow = readFlow(prescription);
+  const guided = guidedSteps(prescription);
+  const factor = typeof prescription.volumeFactor === "number" ? prescription.volumeFactor : null;
+  const run = Array.isArray(prescription.blocks) && template.kind === "run"
+    ? buildTimeline(prescription as unknown as RunPrescription)
+    : null;
+  const durationMin = run ? Math.ceil(run.totalSec / 60) : template.targetDurationMin ?? (flow ? estimateFlowMinutes(flow) : null);
+  return {
+    id: template.id,
+    title: flow?.name ?? template.name,
+    kind: template.kind,
+    startMinute: typeof prescription.startMinute === "number" ? prescription.startMinute : null,
+    durationMin,
+    flow,
+    summary: run ? plan.summary : template.notes,
+    session: plan.session,
+    exercises: [
+      ...template.exercises.map((exercise) => ({
+        name: exercise.name, sets: adjustSets(exercise.targetSets, factor), repsMin: exercise.targetRepsMin,
+        repsMax: exercise.targetRepsMax, seconds: exercise.targetDurationSec, restSec: exercise.restSec, notes: exercise.notes,
+      })),
+      ...guidedDetails(guided, await exerciseNames(ctx, guided)),
+    ],
+  };
+}
+
+export async function loadToday(ctx: Ctx, date: string) {
+  const serverNow = Date.now();
+  const today = todayIn(ctx.tz, new Date(serverNow));
+  const weekStart = weekStartOf(date);
+  const shared = { today, date, tz: ctx.tz, serverNow, weekStart };
+
+  if (date > today) {
+    const [week, scheduled] = await Promise.all([
+      getWeek(ctx, weekStart),
+      settle("training schedule", () => getScheduledSession(ctx, date)),
+    ]);
+    const day = week.find((entry) => entry.localDate === date);
+    const activities = day?.activities ?? [];
+    const vacation = day?.onVacation ?? false;
+    const workout = vacation ? null : await toTimelineWorkout(ctx, scheduled.ok ? scheduled.data : null);
+    const routine = vacation ? {} : await getRoutineSteps(ctx, date, activities, workout);
+    return { ...shared, kind: "preview" as const, activities, workout, routine, vacation };
+  }
+
+  const scheduledRequest = getScheduledSession(ctx, date);
+  const [day, week, nutrition, checkIn, sleep, steps, pain, training, workouts, scheduled] = await Promise.all([
+    getDay(ctx, date),
+    getWeek(ctx, weekStart),
+    settle("nutrition", async () => {
+      const n = await getNutritionDay(ctx, { localDate: date });
+      return {
+        meals: n.meals.map((m) => ({
+          type: m.type,
+          mealId: m.mealId,
+          kcal: m.totals.kcal,
+          proteinG: m.totals.proteinG,
+          entries: m.entries.length,
+        })),
+        kcal: n.totals.kcal,
+        kcalTarget: n.targets.kcalTarget,
+        proteinG: n.totals.proteinG,
+        proteinMinG: n.targets.proteinMinG,
+        proteinMaxG: n.targets.proteinMaxG,
+        waterTargetMl: n.water.targetMl,
+        waterLogs: n.water.logs,
+      };
+    }),
+    settle("check-in", () => getCheckIn(ctx, date)),
+    // Sleep belongs to the day you woke up: the viewed date is the wake date.
+    settle("sleep", async () => {
+      const r = await getSleepRange(ctx, { from: date, to: date });
+      return { night: r.days[0]?.night ?? null, targets: r.targets };
+    }),
+    settle("steps", async () => {
+      const r = await getStepsRange(ctx, { from: date, to: date });
+      return { day: r.days[0] ?? null, target: r.target };
+    }),
+    settle("pain warnings", () => getPainWarnings(ctx)),
+    settle("training", async () => {
+      const [active, scheduled] = await Promise.all([getActiveSession(ctx), scheduledRequest]);
+      return {
+        active: active ? { id: active.id, kind: active.kind } : null,
+        runGuardMessage: scheduled?.runGuard?.message ?? null,
+      };
+    }),
+    settle("workout history", () => listWorkoutsForDay(ctx, date)),
+    settle("training schedule", () => scheduledRequest),
+  ]);
+  const plan = scheduled.ok ? scheduled.data : null;
+  const extras: TodayExtras = { nutrition, checkIn, sleep, steps, pain, training };
+  // Only days that already have a plan carry a figure; the viewed day is overridden live on the client.
+  const weekPct = week.map((d) => (d.plan ? summarizeDay(d.activities, 0, { onVacation: d.onVacation }).completionPct : null));
+
+  const workout = day.onVacation ? null : await toTimelineWorkout(ctx, plan);
+  const routine = day.onVacation ? {} : await getRoutineSteps(ctx, date, day.activities, workout);
+  return { ...shared, kind: "day" as const, activities: day.activities, nowMinute: day.nowMinute,
+    vacation: day.vacation, weekPct, extras, workout, routine,
+    history: workouts.ok ? workouts.data.map((entry) => ({
+      ...entry, startedAt: entry.startedAt.toISOString(), endedAt: entry.endedAt?.toISOString() ?? null,
+    })) : [],
+  };
+}
+
+export type TodayPayload = Awaited<ReturnType<typeof loadToday>>;

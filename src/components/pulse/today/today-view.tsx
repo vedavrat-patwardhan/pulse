@@ -31,6 +31,8 @@ import { mealTypeForMinute, quickLogFlags, type TodayExtras } from "./today-mode
 import { TodayNumbers } from "./today-numbers";
 import { VacationCard, type TodayVacation } from "./vacation-card";
 import { Timeline } from "./timeline";
+import type { TimelineExercise, TimelineWorkout } from "./timeline-workout-model";
+import type { TodayPayload } from "./load-today";
 
 type Props = {
   date: string;
@@ -44,11 +46,15 @@ type Props = {
   extras: TodayExtras;
   /** The viewed day is inside this vacation: calm card instead of the Now card and catch-up prompts. */
   vacation: TodayVacation | null;
+  workout: TimelineWorkout | null;
+  routine: Record<string, TimelineExercise[]>;
+  history: Extract<TodayPayload, { kind: "day" }>["history"];
+  onSelectDate: (date: string) => void;
 };
 
 const NO_LOGS: never[] = [];
 
-export function TodayView({ date, today, tz, activities: initial, nowMinute: serverNow, weekStart, weekPct, extras, vacation }: Props) {
+export function TodayView({ date, today, tz, activities: initial, nowMinute: serverNow, weekStart, weekPct, extras, vacation, workout, routine, history, onSelectDate }: Props) {
   const { activities, ops } = useActivityOps(initial);
   const now = useNow();
   const isToday = date === today;
@@ -122,7 +128,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
     </>
   );
 
-  if (activities.length === 0 && !onVacation) {
+  if (activities.length === 0 && !onVacation && !workout && history.length === 0) {
     return (
       <>
         <OfflineBanner />
@@ -227,10 +233,11 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
             onSleep={() => setSleepOpen(true)}
             onSteps={() => setStepsOpen(true)}
             onCheckIn={() => openCheckIn(pendingCheckIn?.id ?? null)}
+            onSelectDate={onSelectDate}
           />
         </aside>
 
-        {(activities.length > 0 || !onVacation) && (
+        {(activities.length > 0 || !onVacation || history.length > 0) && (
           <section aria-label="Timeline" className="lg:col-start-1">
             <div className="mb-2 flex items-center justify-between">
               <h2 className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">Timeline</h2>
@@ -240,7 +247,10 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
                 </Button>
               )}
             </div>
-            <Timeline activities={activities} date={date} tz={tz} ops={ops} onOpen={open} meals={meals} />
+            <Timeline activities={activities} date={date} today={today} tz={tz} ops={ops} onOpen={open} meals={meals} workout={workout} routine={routine} history={history} />
+            {date <= today && (
+              <Link className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline" href={`/train/coach?date=${date}#log`}>Log workout or water</Link>
+            )}
           </section>
         )}
       </div>

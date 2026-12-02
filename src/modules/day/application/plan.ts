@@ -237,6 +237,7 @@ export type WeekActivity = Pick<
   | "status"
   | "rescheduledCount"
 > & {
+  description?: string | null;
   /** null for preview items, which are not stored yet. */
   version: number | null;
   /** True when the item comes from the template of a day that has no plan yet. */
@@ -295,6 +296,7 @@ export async function getWeek(ctx: Ctx, weekStartLocalDate: string): Promise<Wee
         activities: activities.map((a) => ({
           id: a.id,
           title: a.title,
+          description: a.description,
           category: a.category,
           plannedStartMinute: a.plannedStartMinute,
           plannedEndMinute: a.plannedEndMinute,
@@ -318,6 +320,7 @@ export async function getWeek(ctx: Ctx, weekStartLocalDate: string): Promise<Wee
       activities: (template?.items ?? []).map((item, index) => ({
         id: `preview:${localDate}:${item.id}`,
         title: item.title,
+        description: item.description,
         category: item.category,
         plannedStartMinute: item.startMinute,
         plannedEndMinute: item.startMinute + item.durationMin,

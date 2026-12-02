@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useMemo } from "react";
 import { ActivityRings } from "@/components/activity-rings";
 import { Alert } from "@/components/alert";
@@ -58,6 +57,7 @@ export function TodayNumbers({
   onSleep,
   onSteps,
   onCheckIn,
+  onSelectDate,
 }: {
   date: string;
   today: string;
@@ -74,8 +74,8 @@ export function TodayNumbers({
   onSleep: () => void;
   onSteps: () => void;
   onCheckIn: () => void;
+  onSelectDate: (date: string) => void;
 }) {
-  const router = useRouter();
   const { nutrition, sleep, steps, checkIn, pain } = extras;
   // Optional activities not yet started: shown, but not owed.
   const optional = onVacation ? 0 : summary.total - summary.skipped - countable;
@@ -118,7 +118,7 @@ export function TodayNumbers({
   return (
     <section aria-label="Today's numbers" className="space-y-3">
       <h2 className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">{date === today ? "Today" : "This day"}</h2>
-      <ActivityRings goals={goals} days={days} value={date} onValueChange={(key) => router.push(key === today ? "/today" : `/today?date=${key}`)} />
+      <ActivityRings goals={goals} days={days} value={date} onValueChange={onSelectDate} />
       <p className="text-[13px] text-muted-foreground tabular-nums">
         {onVacation ? "On vacation: the plan isn't counted" : countable > 0 ? `${summary.completed} of ${countable} done` : "Nothing counted yet"}
         {!onVacation && summary.skipped > 0 ? ` · ${summary.skipped} skipped` : ""}

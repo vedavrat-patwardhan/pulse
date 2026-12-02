@@ -2,7 +2,7 @@
 
 import { Clock, RotateCcw, SkipForward } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/badge";
 import { Collapsible } from "@/components/collapsible";
 import { SwipeActions, type SwipeAction } from "@/components/swipe-actions";
@@ -11,9 +11,13 @@ import { StatusLabel } from "../activity/status-label";
 import { useChanged } from "../activity/use-changed";
 import type { ActivityOps } from "../activity/use-activity-ops";
 import { CATEGORY_LABEL, type Category } from "../category-meta";
-import { sessionHref } from "../training/routes";
+import { KIND_LABEL, sessionHref } from "../training/routes";
+import { formatDuration } from "../training/format";
 import { isTrainingCategory } from "../training/start-session-button";
 import { loggedForMeal, mealLogHref, mealTypeForActivity, type MealSummary } from "./today-model";
+import type { TodayPayload } from "./load-today";
+import { RoutineDetails, WorkoutRow } from "./timeline-workout";
+import { workoutMinute, workoutSlot, type TimelineExercise, type TimelineWorkout } from "./timeline-workout-model";
 import {
   collapseFinished,
   deltaLabel,
@@ -89,6 +93,7 @@ function RowBody({ activity: a, date, tz, onOpen }: Pick<RowProps, "activity" | 
         </span>
         <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted-foreground tabular-nums">
           <span>{CATEGORY_LABEL[a.category as Category]}</span>
+          <span>{durationLabel(a.plannedEndMinute - a.plannedStartMinute)}</span>
           {actual && <span className="text-foreground">{actual}</span>}
           {delta !== null && <span className="text-foreground">{deltaLabel(delta)}</span>}
           {a.rescheduledCount > 0 && (
@@ -194,17 +199,25 @@ function Leaving({ activity: a }: { activity: ActivityView }) {
 export function Timeline({
   activities,
   date,
+  today,
   tz,
   ops,
   onOpen,
   meals,
+  workout,
+  routine,
+  history,
 }: {
   activities: ActivityView[];
   date: string;
+  today: string;
   tz: string;
   ops: ActivityOps;
   onOpen: (id: string) => void;
   meals: readonly MealSummary[];
+  workout: TimelineWorkout | null;
+  routine: Record<string, TimelineExercise[]>;
+  history: Extract<TodayPayload, { kind: "day" }>["history"];
 }) {
   const { visible, hidden } = useMemo(() => collapseFinished(sortActivities(activities)), [activities]);
   const hiddenNoun = hidden.every((a) => a.status === "completed") ? "completed" : "finished";
@@ -227,6 +240,13 @@ export function Timeline({
   const item = (a: ActivityView) => (
     <Item key={a.id} activity={a} date={date} tz={tz} ops={ops} onOpen={onOpen} meals={meals} />
   );
+  const slot = workout ? workoutSlot(activities, workout) : undefined;
+  const minute = workout ? workoutMinute(activities, workout, slot) : null;
+  const position = minute === null ? -1 : visible.findIndex((block) => block.plannedStartMinute >= minute);
+  const linked = workout?.session && activities.some((block) => block.trainingSessionId === workout.session?.id);
+  const planned = workout && !linked && (!workout.session || workout.session.status === "in_progress")
+    ? <WorkoutRow workout={workout} minute={minute} date={date} today={today} />
+    : null;
 
   return (
     <ul className="border-t border-border">
@@ -240,7 +260,28 @@ export function Timeline({
       {leaving.map((a) => (
         <Leaving key={`leaving-${a.id}`} activity={a} />
       ))}
-      {visible.map(item)}
+      {visible.map((block, index) => (
+        <Fragment key={block.id}>
+          {position === index && planned}
+          {item(block)}
+          {block.status === "upcoming" && block.id !== slot && !!routine[block.category]?.length && (
+            <li className="border-b border-border py-1 pr-3 pl-[72px] sm:pl-[76px]">
+              <RoutineDetails block={block} exercises={routine[block.category]} />
+            </li>
+          )}
+        </Fragment>
+      ))}
+      {position < 0 && planned}
+      {history.map((entry) => (
+        <li key={entry.id} className="border-b border-border px-4 py-3">
+          <Link href={`/train/history/${entry.id}`} className="block text-sm hover:underline">
+            <span className="block font-medium [overflow-wrap:anywhere]">{entry.name ?? KIND_LABEL[entry.kind]}</span>
+            <span className="text-muted-foreground">
+              {formatClock(new Date(entry.startedAt), tz)}{entry.endedAt && `–${formatClock(new Date(entry.endedAt), tz)}`} · {formatDuration(entry.durationSec)}
+            </span>
+          </Link>
+        </li>
+      ))}
     </ul>
   );
 }

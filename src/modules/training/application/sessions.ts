@@ -231,7 +231,7 @@ async function syncActivity(ctx: Ctx, sessionId: string, fn: (a: LinkedActivity)
 type ResolvedTemplate = { id: string; prescription: Json | null; weekNumber: number | null; planId: string | null };
 
 /** Template + that week's prescription for a kind on a date: scheduled first, then any plan template of that kind. */
-async function resolveTemplateFor(ctx: Ctx, localDate: string, kind: string): Promise<ResolvedTemplate | null> {
+export async function resolveTemplateFor(ctx: Ctx, localDate: string, kind: string): Promise<ResolvedTemplate | null> {
   const plan = await getPlanForDate(ctx, localDate);
   if (!plan) return null;
   const weekNumber = weekNumberOn(fromDbDate(plan.startDate), localDate, plan.weeks);

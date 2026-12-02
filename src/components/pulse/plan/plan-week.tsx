@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   addActivityAction,
@@ -174,7 +175,12 @@ export function PlanWeek({ tz, today, weekStart, weekStartsOn, days, templates }
             { value: "week", label: "Week" },
           ]}
         />
-        <p className="text-xs text-muted-foreground">Drag to move, pull an edge to resize, drag an empty slot to add.</p>
+        <Link
+          href={anchor === today ? "/today" : `/today?date=${anchor}`}
+          className="inline-flex min-h-11 items-center rounded-lg px-2 text-sm font-medium text-primary hover:bg-accent"
+        >
+          View {formatDayLabel(anchor)} timeline
+        </Link>
       </div>
 
       <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_280px]">
