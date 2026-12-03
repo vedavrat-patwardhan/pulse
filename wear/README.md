@@ -26,4 +26,10 @@ Open Pulse on the watch and choose **Connect to Pulse**. In the Pulse PWA, go to
 
 The workout player uses timed intervals, automatic rests and manual rep advancement. Sensor tracking and synchronization of completed results back to Pulse are outside this first build. The APK is signed for development testing.
 
+## Water and walk reminders
+
+On the watch, open **Water & walk reminders → Turn on reminders** and allow notifications. Allow exact alarms for closer timing if the watch offers that option. Watches paired with an earlier build need a new Pulse pairing code to grant access to the reminder schedule.
+
+The watch downloads the enabled **Water** and **Movement breaks** rules, their times, quiet hours, pauses and vacations. It delivers alerts from the saved schedule even when offline or disconnected from the phone. Use **Refresh schedule** to apply changes immediately when the watch is online. The watch also checks for changes in the background when Android permits. To avoid duplicate phone alerts on the watch, turn off mirroring for the phone’s Pulse app in Galaxy Wearable.
+
 [Android Developers guide to wireless watch debugging](https://developer.android.com/training/wearables/get-started/debug-wifi)

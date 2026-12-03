@@ -1,4 +1,4 @@
-package app.pulse.mobile;
+package app.pulse.reminders;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -11,26 +11,26 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
-record ReminderSchedule(ZoneId zone, List<Rule> rules, QuietHours quiet, List<Vacation> vacations) {
-    enum Kind { WATER, WALK }
+public record ReminderSchedule(ZoneId zone, List<Rule> rules, QuietHours quiet, List<Vacation> vacations) {
+    public enum Kind { WATER, WALK }
 
-    record Slot(Instant time, EnumSet<Kind> kinds) {}
-    record Rule(Kind kind, int from, int until, int every, int days, boolean respectQuietHours, Instant snoozedUntil) {}
-    record Vacation(LocalDate start, LocalDate end) {
+    public record Slot(Instant time, EnumSet<Kind> kinds) {}
+    public record Rule(Kind kind, int from, int until, int every, int days, boolean respectQuietHours, Instant snoozedUntil) {}
+    public record Vacation(LocalDate start, LocalDate end) {
         boolean includes(LocalDate date) { return !date.isBefore(start) && !date.isAfter(end); }
     }
-    record QuietHours(int start, int end) {
+    public record QuietHours(int start, int end) {
         boolean contains(int minute) {
             if (start == end) return false;
             return start < end ? minute >= start && minute < end : minute >= start || minute < end;
         }
     }
 
-    Slot nextAfter(Instant now) {
+    public Slot nextAfter(Instant now) {
         return nextAfter(now, Collections.emptyMap());
     }
 
-    Slot nextAfter(Instant now, Map<Kind, Instant> snoozes) {
+    public Slot nextAfter(Instant now, Map<Kind, Instant> snoozes) {
         Instant earliest = null;
         var kinds = EnumSet.noneOf(Kind.class);
         for (Rule rule : rules) {
@@ -47,7 +47,7 @@ record ReminderSchedule(ZoneId zone, List<Rule> rules, QuietHours quiet, List<Va
         return earliest == null ? null : new Slot(earliest, kinds);
     }
 
-    boolean canPrompt(Kind kind, Instant at) {
+    public boolean canPrompt(Kind kind, Instant at) {
         return rules.stream().anyMatch(rule -> rule.kind() == kind && canPrompt(rule, at));
     }
 
@@ -58,7 +58,7 @@ record ReminderSchedule(ZoneId zone, List<Rule> rules, QuietHours quiet, List<Va
                 && (rule.days() & (1 << day)) != 0 && !quietAt(rule, local.getHour() * 60 + local.getMinute());
     }
 
-    EnumSet<Kind> dueAt(Instant scheduled, Instant now) {
+    public EnumSet<Kind> dueAt(Instant scheduled, Instant now) {
         var due = EnumSet.noneOf(Kind.class);
         if (now.isBefore(scheduled)) return due;
         var slot = scheduled.atZone(zone);

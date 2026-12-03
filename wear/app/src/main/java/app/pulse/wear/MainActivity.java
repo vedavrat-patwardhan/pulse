@@ -1,17 +1,23 @@
 package app.pulse.wear;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -27,7 +33,10 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import java.text.DateFormat;
+import java.time.Instant;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -38,6 +47,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class MainActivity extends Activity {
+    private static final int REQUEST_REMINDER_NOTIFICATIONS = 1;
     private static final int BASE = Color.rgb(16, 22, 17);
     private static final int INK = Color.rgb(242, 246, 237);
     private static final int MUTED = Color.rgb(178, 193, 182);
@@ -50,10 +60,14 @@ public final class MainActivity extends Activity {
     private final java.util.concurrent.ExecutorService network = Executors.newSingleThreadExecutor();
     private SharedPreferences storage;
     private DeviceKey device;
+    private WatchReminders reminders;
     private String deviceToken;
     private WorkoutJson.Download cached;
     private boolean busy;
     private boolean showingHome;
+    private boolean showingReminders;
+    private boolean refreshingReminders;
+    private boolean reminderSyncFailed;
     private LinearLayout content;
     private TextView timerText;
     private Workouts.Workout workout;
@@ -80,13 +94,18 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        storage = getSharedPreferences("pulse-workouts", MODE_PRIVATE);
+        storage = getSharedPreferences(DeviceKey.PREFERENCES, MODE_PRIVATE);
         device = new DeviceKey(storage);
         deviceToken = device.get();
+        reminders = new WatchReminders(this);
+        reminders.createChannels();
+        ReminderSyncJob.update(this);
         restoreDownload();
         quickMinutes = storage.getInt("quick-minutes", 5);
         restore();
-        if (clock == null) {
+        if (clock == null && deviceToken != null && WatchReminders.OPEN.equals(getIntent().getAction())) {
+            showReminders();
+        } else if (clock == null) {
             showHome();
             if (deviceToken != null) refreshWorkouts();
         } else showSession();
@@ -95,6 +114,19 @@ public final class MainActivity extends Activity {
     @Override protected void onStart() {
         super.onStart();
         handler.post(tick);
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        if (showingReminders) {
+            reminders.refreshPermissions();
+            showReminders();
+        }
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (clock == null && deviceToken != null && WatchReminders.OPEN.equals(intent.getAction())) showReminders();
     }
 
     @Override protected void onStop() {
@@ -158,6 +190,7 @@ public final class MainActivity extends Activity {
         if (deviceToken == null) {
             action("Connect to Pulse", ACCENT, () -> showPairing(""));
         } else {
+            action("Water & walk reminders", CARD, this::showReminders);
             if (cached != null) {
                 gap(5);
                 detail("From Pulse · " + cached.date(), MUTED);
@@ -234,10 +267,20 @@ public final class MainActivity extends Activity {
                 device.save(token, result.getString("expiresAt"));
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
+                    boolean restoreReminders = reminders.enabled();
+                    reminders.clear();
+                    storage.edit().remove("watch-workouts").apply();
+                    cached = null;
                     busy = false;
                     deviceToken = token;
-                    showHome();
-                    refreshWorkouts();
+                    if (restoreReminders) {
+                        reminders.setEnabled(true);
+                        showReminders();
+                        refreshReminderSchedule();
+                    } else {
+                        showHome();
+                        refreshWorkouts();
+                    }
                 });
             } catch (Exception error) {
                 runOnUiThread(() -> {
@@ -293,8 +336,106 @@ public final class MainActivity extends Activity {
 
     private void disconnect() {
         device.clear();
+        reminders.clear();
         deviceToken = null;
         cached = null;
+    }
+
+    private void showReminders() {
+        beginScreen();
+        showingReminders = true;
+        title("Reminders");
+        if (reminders.enabled() && reminders.needsPairing()) {
+            detail("Pair again to give this watch access to your reminder schedule.", MUTED);
+            action("Pair again", ACCENT, () -> showPairing(""));
+        } else if (reminders.enabled()) {
+            showReminderControls();
+        } else {
+            detail("Get water and walk alerts on this watch, even when your phone is disconnected.", MUTED);
+            action("Turn on reminders", ACCENT, () -> {
+                reminders.setEnabled(true);
+                refreshReminderSchedule();
+                if (!reminders.notificationsAllowed()) requestReminderNotifications();
+            });
+        }
+        if (reminders.enabled()) action("Turn off reminders", CARD, () -> {
+            reminders.setEnabled(false);
+            reminderSyncFailed = false;
+            showReminders();
+        });
+        action("Back", CARD, this::showHome);
+    }
+
+    private void showReminderControls() {
+        var saved = reminders.cached();
+        long next = reminders.next();
+        if (next > 0 && saved != null) {
+            String time = DateTimeFormatter.ofPattern("EEE h:mm a", Locale.getDefault())
+                    .withZone(saved.schedule().zone()).format(Instant.ofEpochMilli(next));
+            detail("Next reminder " + time, INK);
+        } else if (saved == null) {
+            detail(refreshingReminders ? "Downloading schedule…" : "Connect to the internet to download your schedule.", MUTED);
+        } else if (reminders.notificationsAllowed()) {
+            detail("No reminders scheduled. Check your Water and Movement breaks in Pulse.", MUTED);
+        }
+        if (reminderSyncFailed && saved != null) detail("Couldn’t refresh. Using the saved schedule.", MUTED);
+
+        if (reminders.notificationsAllowed()) {
+            if (!reminders.exactAllowed()) action("Allow exact alarms", ACCENT, () ->
+                    openReminderSettings(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri())));
+            action("Send test notification", CARD, () -> {
+                if (!reminders.test()) Toast.makeText(this, "Allow the Drink water notification channel.", Toast.LENGTH_SHORT).show();
+            });
+        } else {
+            action("Allow notifications", ACCENT, this::requestReminderNotifications);
+        }
+        var refresh = action(refreshingReminders ? "Refreshing…" : "Refresh schedule", CARD, this::refreshReminderSchedule);
+        refresh.setEnabled(!refreshingReminders);
+    }
+
+    private void refreshReminderSchedule() {
+        if (refreshingReminders) return;
+        refreshingReminders = true;
+        reminderSyncFailed = false;
+        showReminders();
+        ReminderSyncJob.refresh(this, result -> {
+            if (isDestroyed()) return;
+            refreshingReminders = false;
+            reminderSyncFailed = reminders.enabled() && result == ReminderSyncJob.Result.OFFLINE;
+            if (showingReminders) showReminders();
+        });
+    }
+
+    private void requestReminderNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                (!storage.getBoolean("asked-reminder-notifications", false)
+                        || shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS))) {
+            storage.edit().putBoolean("asked-reminder-notifications", true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQUEST_REMINDER_NOTIFICATIONS);
+        } else {
+            openReminderSettings(new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName()));
+        }
+    }
+
+    private Uri packageUri() {
+        return Uri.fromParts("package", getPackageName(), null);
+    }
+
+    private void openReminderSettings(Intent intent) {
+        try {
+            startActivity(intent);
+        } catch (ActivityNotFoundException unavailable) {
+            Toast.makeText(this, "Open Pulse’s app settings on the watch.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_REMINDER_NOTIFICATIONS) {
+            reminders.reschedule();
+            if (showingReminders) showReminders();
+        }
     }
 
     private void showQuickTimer() {
@@ -444,6 +585,7 @@ public final class MainActivity extends Activity {
         timerText = null;
         showingHome = false;
         showingSession = false;
+        showingReminders = false;
         var scroll = new ScrollView(this);
         scroll.setBackgroundColor(BASE);
         scroll.setFillViewport(true);

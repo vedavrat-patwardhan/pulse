@@ -2,6 +2,7 @@ package app.pulse.mobile;
 
 import static org.junit.Assert.*;
 
+import app.pulse.reminders.ReminderSchedule;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;

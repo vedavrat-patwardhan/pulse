@@ -6,6 +6,9 @@ android {
     namespace 'app.pulse.mobile'
     compileSdk 34
 
+    sourceSets.main.java.srcDir '../common/src/main/java'
+    sourceSets.main.res.srcDir '../common/src/main/res'
+
     defaultConfig {
         // Keep the existing package ID to upgrade the previous APK in place.
         applicationId 'app.pulse.reminders'

@@ -1,4 +1,4 @@
-package app.pulse.mobile;
+package app.pulse.reminders;
 
 import java.time.Instant;
 import java.time.LocalDate;
@@ -9,8 +9,8 @@ import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-record ReminderConfig(String owner, ReminderSchedule schedule) {
-    static ReminderConfig fromJson(JSONObject json) throws JSONException {
+public record ReminderConfig(String owner, ReminderSchedule schedule) {
+    public static ReminderConfig fromJson(JSONObject json) throws JSONException {
         String owner = UUID.fromString(json.getString("owner")).toString();
         var zone = ZoneId.of(json.getString("zone"));
         var rules = new ArrayList<ReminderSchedule.Rule>();

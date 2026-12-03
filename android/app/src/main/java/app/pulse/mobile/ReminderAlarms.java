@@ -10,6 +10,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
 import android.widget.Toast;
+import app.pulse.reminders.ReminderConfig;
+import app.pulse.reminders.ReminderSchedule;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.Duration;

@@ -28,6 +28,10 @@ final class WearApi {
         return call("/workouts", token, null);
     }
 
+    JSONObject reminders(String token) throws IOException, JSONException {
+        return call("/reminders", token, null);
+    }
+
     private JSONObject call(String path, String token, JSONObject body) throws IOException, JSONException {
         var connection = (HttpsURLConnection) new URL(BASE + path).openConnection();
         connection.setConnectTimeout(9_000);

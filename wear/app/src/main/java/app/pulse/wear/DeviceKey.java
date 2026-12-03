@@ -14,6 +14,7 @@ import javax.crypto.SecretKey;
 import javax.crypto.spec.GCMParameterSpec;
 
 final class DeviceKey {
+    static final String PREFERENCES = "pulse-workouts";
     private static final String ALIAS = "pulse-watch-device-v1";
     private static final int IV_BYTES = 12;
     private final SharedPreferences storage;

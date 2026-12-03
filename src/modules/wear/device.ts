@@ -15,6 +15,7 @@ import { flowSegments, readFlow } from "@/modules/training/domain/flow";
 
 const PAIR_SCOPE = "wear:pair";
 export const WORKOUT_SCOPE = "wear:workout";
+export const REMINDER_SCOPE = "wear:reminders";
 const CODE_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const PAIR_MS = 10 * 60_000;
 const DEVICE_MS = 90 * 86_400_000;
@@ -59,7 +60,7 @@ export async function redeemPairingCode(code: string, now = new Date()) {
     const expiresAt = new Date(now.getTime() + DEVICE_MS);
     const device = await insert(tx, {
       userId: pair.userId, name: "Wear OS watch", prefix: tokenPrefix(token),
-      tokenHash: hashToken(token), scopes: [WORKOUT_SCOPE], expiresAt,
+      tokenHash: hashToken(token), scopes: [WORKOUT_SCOPE, REMINDER_SCOPE], expiresAt,
     });
     await writeAudit(tx, {
       userId: pair.userId, entity: "api_token", entityId: device.id, action: "token_create", actor: "user",

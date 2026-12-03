@@ -7,7 +7,7 @@ export const API_SCOPES = [
   "read:reports",
 ] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
-export type RouteScope = ApiScope | "wear:workout";
+export type RouteScope = ApiScope | "wear:workout" | "wear:reminders";
 
 export const SCOPE_LABELS: Record<ApiScope, { label: string; description: string }> = {
   "read:summary": { label: "Summaries", description: "Daily totals and averages over a range." },
