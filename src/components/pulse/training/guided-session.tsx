@@ -12,6 +12,8 @@ import { Textarea } from "@/components/textarea";
 import type { SessionView } from "@/modules/training";
 import { FinishPain } from "./finish-pain";
 import { useSecondClock } from "../today/use-clock";
+import { CoachVoice } from "./coach-voice";
+import { ExerciseGuide } from "./exercise-guide";
 import { BreathGuide } from "./breath-guide";
 import { cue, primeAudio, readStored, writeStored } from "./cues";
 import { formatDuration } from "./format";
@@ -20,7 +22,7 @@ import { useTrainAction } from "./use-train-action";
 import { useWakeLock } from "./use-wake-lock";
 
 type StepStatus = "done" | "skipped" | null;
-type GState = { idx: number; endsAt: number | null; remainingMs: number; statuses: StepStatus[] };
+type GState = { idx: number; endsAt: number | null; remainingMs: number; statuses: StepStatus[]; restSec?: number; resting?: boolean; started?: boolean };
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s % 60)).padStart(2, "0")}`;
 
@@ -32,6 +34,7 @@ export function GuidedSession({ session }: { session: SessionView }) {
   const steps = session.steps;
   const key = `pulse.guided.${session.id}`;
   const now = useSecondClock();
+  const [restChoice, setRestChoice] = useState(15);
 
   const [state, setState] = useState<GState | null>(null);
   useEffect(() => {
@@ -39,7 +42,7 @@ export function GuidedSession({ session }: { session: SessionView }) {
     const ok = saved && Array.isArray(saved.statuses) && saved.statuses.length === steps.length && typeof saved.idx === "number";
     const first = steps[0]?.durationSec ?? 60;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- restore or start after hydration (needs the client clock)
-    setState(ok ? saved : { idx: 0, endsAt: Date.now() + first * 1000, remainingMs: first * 1000, statuses: steps.map(() => null) });
+    setState(ok ? saved : { idx: 0, endsAt: null, started: false, remainingMs: first * 1000, statuses: steps.map(() => null) });
   }, [key, steps]);
   const update = (next: GState) => {
     setState(next);
@@ -54,25 +57,33 @@ export function GuidedSession({ session }: { session: SessionView }) {
 
   const finished = state != null && state.idx >= steps.length;
   const step = state && !finished ? steps[state.idx] : null;
-  const paused = state != null && state.endsAt == null && !finished;
+  const resting = Boolean(state?.resting);
+  const ready = state?.started === false;
+  const phaseSeconds = resting ? state?.restSec ?? 15 : step?.durationSec ?? 0;
+  const paused = state != null && state.endsAt == null && !finished && !ready;
   const remainingSec = state && step && (now || state.endsAt == null) ? Math.max(0, Math.ceil(state.endsAt != null ? (state.endsAt - now) / 1000 : state.remainingMs / 1000)) : 0;
 
   const advance = (status: "done" | "skipped") => {
     if (!state) return;
+    if (state.resting && step) {
+      update({ ...state, resting: false, restSec: undefined, remainingMs: step.durationSec * 1000, endsAt: Date.now() + step.durationSec * 1000 });
+      return;
+    }
     const statuses = state.statuses.slice();
     statuses[state.idx] = status;
     const idx = state.idx + 1;
     const nextStep = steps[idx];
-    update({ idx, statuses, endsAt: nextStep ? Date.now() + nextStep.durationSec * 1000 : null, remainingMs: (nextStep?.durationSec ?? 0) * 1000 });
+    const restMs = nextStep ? restChoice * 1000 : 0;
+    update({ idx, statuses, started: true, resting: Boolean(nextStep), restSec: restChoice, endsAt: nextStep ? Date.now() + restMs : null, remainingMs: restMs });
     if (!nextStep) setFinishOpen(true);
   };
 
   const fired = useRef<number | null>(null);
   useEffect(() => {
     if (!state || !step || state.endsAt == null || !now) return;
-    if (now >= state.endsAt && fired.current !== state.idx) {
-      fired.current = state.idx;
-      cue(state.idx + 1 >= steps.length ? "done" : "change");
+    if (now >= state.endsAt && fired.current !== state.endsAt) {
+      fired.current = state.endsAt;
+      if (!state.resting) cue(state.idx + 1 >= steps.length ? "done" : "change");
       advance("done");
     }
   }); // advances when the wall clock passes the step end
@@ -80,6 +91,10 @@ export function GuidedSession({ session }: { session: SessionView }) {
   const togglePause = async () => {
     if (!state || !step) return;
     primeAudio();
+    if (ready) {
+      update({ ...state, started: true, resting: true, restSec: 5, remainingMs: 5000, endsAt: Date.now() + 5000 });
+      return;
+    }
     const wasPaused = paused;
     update(wasPaused ? { ...state, endsAt: Date.now() + state.remainingMs } : { ...state, endsAt: null, remainingMs: Math.max(0, (state.endsAt ?? Date.now()) - Date.now()) });
     setBusy(true);
@@ -111,7 +126,7 @@ export function GuidedSession({ session }: { session: SessionView }) {
 
   const doneCount = state?.statuses.filter((s) => s === "done").length ?? 0;
   const next = state ? steps[state.idx + 1] : null;
-  const stepStartedAt = state && step && state.endsAt != null ? state.endsAt - step.durationSec * 1000 : 0;
+  const stepStartedAt = state && step && state.endsAt != null ? state.endsAt - phaseSeconds * 1000 : 0;
 
   if (steps.length === 0) {
     return (
@@ -136,6 +151,19 @@ export function GuidedSession({ session }: { session: SessionView }) {
         <Button variant="secondary" className="min-h-11" icon={<Square aria-hidden className="size-4" />} onClick={() => setFinishOpen(true)}>End</Button>
       </div>
 
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        <label className="flex items-center gap-2 text-sm text-muted-foreground">Rest between steps
+          <select value={restChoice} onChange={(event) => setRestChoice(Number(event.target.value))}
+            className="min-h-10 rounded-md border border-border bg-background px-2 text-foreground">
+            <option value={15}>15 seconds</option><option value={30}>30 seconds</option>
+          </select>
+        </label>
+        <CoachVoice phase={step && state ? {
+          key: `${state.idx}:${resting ? "rest" : "work"}`, name: step.name, seconds: phaseSeconds, startedAt: stepStartedAt,
+          rest: resting, next: resting ? step.name : undefined, remainingSets: resting ? steps.length - state.idx : undefined,
+          pacing: resting ? undefined : step.pacing,
+        } : null} active={Boolean(state?.endsAt) && !finishOpen} complete={finished} />
+      </div>
       <div className="mt-4 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
         <section aria-label="Current step" className="rounded-[14px] border border-border bg-card p-5 text-center sm:p-8">
           {!state ? (
@@ -149,25 +177,26 @@ export function GuidedSession({ session }: { session: SessionView }) {
             </>
           ) : step && (
             <>
-              <h2 className="font-display text-[30px] leading-tight sm:text-[36px]">{step.name}</h2>
-              {step.notes && <p className="text-[13px] text-muted-foreground">{step.notes}</p>}
+              <h2 className="font-display text-[30px] leading-tight sm:text-[36px]">{resting ? (phaseSeconds === 5 ? "Get ready" : "Rest") : step.name}</h2>
+              {resting && <p className="text-sm text-muted-foreground">Next · {step.name}</p>}
+              {!resting && step.notes && <p className="text-[13px] text-muted-foreground">{step.notes}</p>}
               <p className="mt-4 font-display text-[72px] leading-none tabular-nums sm:text-[96px]">{mmss(remainingSec)}</p>
-              <p className="mt-1 text-[13px] text-muted-foreground">left in this step{paused ? " (paused)" : ""}</p>
+              <p className="mt-1 text-[13px] text-muted-foreground">{resting ? "until the next step" : "left in this step"}{paused ? " (paused)" : ""}</p>
 
-              {step.pacing && (
+              {!resting && !ready && step.pacing && (
                 <div className="mt-6">
                   <BreathGuide inSec={step.pacing.inSec} outSec={step.pacing.outSec} startedAt={stepStartedAt} paused={paused} />
                 </div>
               )}
-              {step.instructions && <p className="mx-auto mt-5 max-w-prose text-[14px] text-muted-foreground">{step.instructions}</p>}
-              {step.cautions && <p className="mx-auto mt-2 max-w-prose text-[12px] text-muted-foreground">{step.cautions}</p>}
+              {!resting && step.kind !== "breathwork" && <ExerciseGuide key={step.exerciseId} exercise={step} />}
+              {!resting && step.kind === "breathwork" && step.instructions && <p className="mx-auto mt-5 max-w-prose text-sm text-muted-foreground">{step.instructions}</p>}
 
               <div className="mt-6 flex flex-wrap justify-center gap-3">
-                <Button variant="secondary" className="min-h-12 min-w-28" loading={busy} icon={paused ? <Play aria-hidden className="size-4" /> : <Pause aria-hidden className="size-4" />} onClick={() => void togglePause()}>
-                  {paused ? "Resume" : "Pause"}
+                <Button variant="secondary" className="min-h-12 min-w-28" loading={busy} icon={paused || ready ? <Play aria-hidden className="size-4" /> : <Pause aria-hidden className="size-4" />} onClick={() => void togglePause()}>
+                  {ready ? "Play" : paused ? "Resume" : "Pause"}
                 </Button>
-                <Button className="min-h-12" icon={<Check aria-hidden className="size-4" />} onClick={() => advance("done")}>Done</Button>
-                <Button variant="ghost" className="min-h-12" icon={<SkipForward aria-hidden className="size-4" />} onClick={() => advance("skipped")}>Skip</Button>
+                {!ready && <Button className="min-h-12" icon={<Check aria-hidden className="size-4" />} onClick={() => advance("done")}>{resting ? "Start now" : "Done"}</Button>}
+                {!ready && !resting && <Button variant="ghost" className="min-h-12" icon={<SkipForward aria-hidden className="size-4" />} onClick={() => advance("skipped")}>Skip</Button>}
               </div>
               {next && <p className="mt-5 text-[13px] text-muted-foreground">Next: {next.name} · {formatDuration(next.durationSec)}</p>}
             </>

@@ -13,6 +13,7 @@ export const flowStepSchema = z.object({
   reps: z.number().int().min(1).max(200).nullable().default(null),
   sets: z.number().int().min(1).max(10).default(1),
   restSec: z.number().int().min(0).max(900).default(0),
+  pacing: z.object({ inSec: z.number().int().min(2).max(10), outSec: z.number().int().min(2).max(10) }).nullable().optional(),
   notes: note.default(""),
 }).refine((step) => (step.durationSec === null) !== (step.reps === null), "Choose a time or a rep target for each step.");
 
@@ -57,7 +58,7 @@ export const logWorkoutSchema = z.object({
   kind: flowKind,
   date: localDateSchema,
   startMinute: z.number().int().min(0).max(1439),
-  durationMin: z.number().int().min(1).max(600),
+  durationMin: z.number().int().min(1).max(600).nullable(),
   rpe: z.number().int().min(1).max(10).nullable().default(null),
   distanceM: z.number().min(0).max(1_000_000).nullable().default(null),
   notes: note.default(""),
@@ -67,6 +68,7 @@ export const logWorkoutSchema = z.object({
     reps: z.number().int().min(1).max(1000).nullable().default(null),
     durationSec: seconds.nullable().default(null),
     weightKg: z.number().min(0).max(1000).nullable().default(null),
+    restSec: z.number().int().min(0).max(3600).nullable().optional(),
   })).max(20).default([]),
 });
 
@@ -101,14 +103,15 @@ export type FlowSegment = {
   durationSec: number | null;
 };
 
-export function flowSegments(flow: WorkoutFlow): FlowSegment[] {
+export function flowSegments(flow: WorkoutFlow, extraRestSec = 0): FlowSegment[] {
   const segments: FlowSegment[] = [];
   flow.steps.forEach((step, stepIndex) => {
     for (let setIndex = 0; setIndex < step.sets; setIndex++) {
       const work = { type: "work" as const, step, stepIndex, setIndex, durationSec: step.durationSec };
       segments.push(work);
-      if (step.restSec > 0 && (stepIndex < flow.steps.length - 1 || setIndex < step.sets - 1)) {
-        segments.push({ ...work, type: "rest", durationSec: step.restSec });
+      const restSec = step.restSec || extraRestSec;
+      if (restSec > 0 && (stepIndex < flow.steps.length - 1 || setIndex < step.sets - 1)) {
+        segments.push({ ...work, type: "rest", durationSec: restSec });
       }
     }
   });

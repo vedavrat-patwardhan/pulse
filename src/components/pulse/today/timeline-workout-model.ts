@@ -37,6 +37,8 @@ const DEFAULT_MAIN = new Set(DEFAULT_TEMPLATES.flatMap(({ items }) =>
   items.filter(({ category }) => category === "gym" || category === "run" || category === "yoga").map(({ title }) => title),
 ));
 
+export const isDefaultWorkoutBlock = (block: TimelineBlock) => block.status === "upcoming" && DEFAULT_MAIN.has(block.title);
+
 /** Display the programme in the routine's main workout slot, unless a custom time moves it. */
 export function workoutSlot(activities: TimelineBlock[], workout: TimelineWorkout) {
   const upcoming = activities.filter((block) => block.status === "upcoming");

@@ -3,7 +3,7 @@
 import { cn } from "@/lib/utils";
 import { useCallback, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { Mic, MicOff, NotebookPen } from "lucide-react";
+import { History, Mic, MicOff, NotebookPen } from "lucide-react";
 import { ActionReceipts, type Receipt } from "@/components/action-receipt";
 import { AttachmentChip } from "@/components/attachment-chip";
 import { ChatNotice } from "@/components/chat-notice";
@@ -24,6 +24,7 @@ import { useVisualViewport } from "./use-visual-viewport";
 
 const SUGGESTIONS = ["Remove my 4 PM snack", "Log 2 rotis and aloo sabzi for lunch", "I'm on vacation next week", "How did I sleep this week?"];
 const DayLogSheet = dynamic(() => import("./day-log-sheet").then((module) => module.DayLogSheet));
+const ChatHistory = dynamic(() => import("./chat-history").then((module) => module.ChatHistory));
 
 type Attachment = { id: string; name: string; status: "processing" | "ready" | "error"; image?: PreparedImage; error?: string };
 
@@ -70,6 +71,7 @@ export function TempoPanel({ active = true, voiceEnabled = active, className = "
   const busy = chat.status === "submitted" || chat.status === "streaming";
   const [draft, setDraft] = useState("");
   const [dayLog, setDayLog] = useState<{ open: boolean; text: string; auto: boolean; key: number }>();
+  const [history, setHistory] = useState(false);
   const blocked = chat.notice?.kind === "unconfigured" || chat.notice?.kind === "rate-limit";
   const appendDictation = useCallback((text: string) => {
     setDraft((current) => {
@@ -237,6 +239,10 @@ export function TempoPanel({ active = true, voiceEnabled = active, className = "
                 className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium text-primary outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring/40 disabled:opacity-40">
                 <NotebookPen aria-hidden className="size-3.5" /> Log my day
               </button>
+              <button type="button" aria-haspopup="dialog" onClick={() => setHistory(true)}
+                className="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-xs text-muted-foreground hover:bg-accent">
+                <History aria-hidden className="size-3.5" /> Chat history
+              </button>
               <span role="status" className="truncate text-xs text-muted-foreground">
                 {voice.state === "listening" ? "Listening…" : voice.state === "finishing" ? "Transcribing…" : ""}
               </span>
@@ -266,6 +272,7 @@ export function TempoPanel({ active = true, voiceEnabled = active, className = "
       </div>
       {dayLog && <DayLogSheet key={dayLog.key} open={dayLog.open} initialText={dayLog.text} autoReview={dayLog.auto}
         onOpenChange={(open) => setDayLog((current) => current ? { ...current, open } : current)} />}
+      {history && <ChatHistory open onOpenChange={setHistory} />}
     </div>
   );
 }

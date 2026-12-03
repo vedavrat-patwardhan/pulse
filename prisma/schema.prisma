@@ -547,6 +547,7 @@ enum SessionKind {
 enum TrainingPlanStatus {
   draft
   active
+  paused
   completed
   archived
 

@@ -15,7 +15,7 @@ const loadUser = cache(async (): Promise<AuthUser | null> => {
 });
 
 // One profile bootstrap per request per user.
-const ensureProfileOnce = cache((userId: string) => ensureProfile(userId));
+export const ensureProfileOnce = cache((userId: string) => ensureProfile(userId));
 
 export async function getUser(): Promise<AuthUser | null> {
   return loadUser();

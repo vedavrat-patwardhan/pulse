@@ -10,7 +10,7 @@ export function findSettings(client: Client, userId: string) {
 export function findProfileState(client: Client, userId: string) {
   return client.userProfile.findUnique({
     where: { id: userId },
-    select: { id: true, settings: { select: { id: true } } },
+    select: { id: true, onboardedAt: true, settings: { select: { timezone: true } } },
   });
 }
 

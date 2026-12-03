@@ -31,7 +31,7 @@ import { mealTypeForMinute, quickLogFlags, type TodayExtras } from "./today-mode
 import { TodayNumbers } from "./today-numbers";
 import { VacationCard, type TodayVacation } from "./vacation-card";
 import { Timeline } from "./timeline";
-import type { TimelineExercise, TimelineWorkout } from "./timeline-workout-model";
+import { workoutSlot, type TimelineExercise, type TimelineWorkout } from "./timeline-workout-model";
 import type { TodayPayload } from "./load-today";
 
 type Props = {
@@ -76,13 +76,18 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
   const sorted = useMemo(() => sortActivities(activities), [activities]);
   const summary = useMemo(() => summarizeDay(sorted, nowMinute, { onVacation }), [sorted, nowMinute, onVacation]);
   const drift = isToday && !onVacation ? detectDrift({ activities: sorted, nowMinute }) : 0;
-  const overdue = isToday ? summary.overdue : [];
+  const duplicateSlot = workout && workout.kind !== "rest" ? workoutSlot(sorted, workout) : undefined;
+  const competingSlot = sorted.find((item) => item.id === duplicateSlot && item.category !== workout?.kind)?.id;
+  const overdue = isToday ? summary.overdue.filter((item) => item.id !== competingSlot) : [];
   const prompt = pickDriftPrompt({ drift, overdueCount: overdue.length });
   // Optional activities are not counted as owed, so they do not count as "countable" for the ring either.
   const countable = onVacation ? 0 : sorted.length - summary.skipped - sorted.filter((a) => a.isOptional && a.status === "upcoming").length;
 
-  const focus = summary.current ?? summary.next ?? (isToday ? (summary.overdue[0] ?? null) : null);
-  const nextForQuick = summary.next ?? (isToday ? (summary.overdue[0] ?? null) : null);
+  const nextUp = summary.next?.id === competingSlot && competingSlot
+    ? summarizeDay(sorted.filter((item) => item.id !== competingSlot), nowMinute, { onVacation }).next
+    : summary.next;
+  const focus = summary.current ?? nextUp ?? overdue[0] ?? null;
+  const nextForQuick = nextUp ?? overdue[0] ?? null;
   const following = focus
     ? (sorted.find(
         (a) => a.id !== focus.id && a.status === "upcoming" && a.plannedStartMinute >= focus.plannedStartMinute && a.category !== "work",
@@ -164,7 +169,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
             <NowCard
               current={summary.current}
               next={summary.current ? null : focus}
-              nextIsLate={!summary.current && !summary.next && focus !== null}
+              nextIsLate={!summary.current && !nextUp && focus !== null}
               following={following}
               summary={summary}
               isToday={isToday}

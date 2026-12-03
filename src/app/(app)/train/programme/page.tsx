@@ -7,6 +7,8 @@ import { TrainHeader } from "@/components/pulse/training/train-header";
 import { TrainSkeleton } from "@/components/pulse/training/train-skeletons";
 import { formatDuration, shortDate, weekdayName } from "@/components/pulse/training/format";
 import { KIND_LABEL } from "@/components/pulse/training/routes";
+import { ProgrammePause } from "@/components/pulse/training/programme-pause";
+import { listPausedProgrammes } from "@/modules/training/application/programme";
 import { getAppCtx } from "@/lib/get-ctx";
 import { todayIn } from "@/lib/time";
 import { getActivePlan, getProgrammeWeek } from "@/modules/training";
@@ -16,16 +18,25 @@ export const metadata: Metadata = { title: "Programme" };
 type SearchParams = Promise<{ week?: string | string[] }>;
 
 async function ProgrammeContent({ searchParams }: { searchParams: SearchParams }) {
-  const params = await searchParams;
-  const ctx = await getAppCtx();
+  const [params, ctx] = await Promise.all([searchParams, getAppCtx()]);
   const plan = await getActivePlan(ctx);
   if (!plan) {
-    const today = todayIn(ctx.tz);
+    const [today, paused] = await Promise.all([todayIn(ctx.tz), listPausedProgrammes(ctx)]);
     return (
       <div className="py-4 md:py-6">
         <TrainHeader title="Programme" tab="programme" description="Your training plan" />
         <div className="mt-6">
           <Link href="/train/coach#profile" className="mb-4 inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">Create a personalised programme</Link>
+          {paused.length > 0 && (
+            <section aria-label="Paused programmes" className="mb-6 space-y-3">
+              <h2 className="font-display text-xl">Paused programmes</h2>
+              {paused.map((item) => (
+                <div key={item.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-4">
+                  <p>{item.name}</p><ProgrammePause id={item.id} paused />
+                </div>
+              ))}
+            </section>
+          )}
           <StartProgrammeCard defaultStart={today} />
         </div>
       </div>
@@ -41,7 +52,10 @@ async function ProgrammeContent({ searchParams }: { searchParams: SearchParams }
     <div className="py-4 md:py-6">
       <TrainHeader title="Programme" tab="programme" description={`${plan.name} · starts ${shortDate(plan.startDate)}`} />
       <div className="mt-6 space-y-8">
+        <div className="flex flex-wrap items-center gap-3">
         <Link href="/train/coach#profile" className="inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline">{plan.state === "finished" ? "Plan a new training week" : "Adjust with Tempo"}</Link>
+        {plan.state !== "finished" && <ProgrammePause id={plan.id} />}
+        </div>
         {plan.phases.length > 0 && <section aria-labelledby="phases">
           <h2 id="phases" className="sr-only">Phases</h2>
           <ol className="grid gap-px overflow-hidden rounded-[10px] border border-border bg-border sm:grid-cols-4">

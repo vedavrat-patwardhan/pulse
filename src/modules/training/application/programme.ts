@@ -1,4 +1,5 @@
 import { uuidv7 } from "uuidv7";
+import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { writeAudit } from "@/lib/audit";
 import type { Ctx } from "@/lib/context";
@@ -108,6 +109,28 @@ async function loadPlanView(client: Client, ctx: Ctx, where: Prisma.TrainingPlan
 }
 
 export const getActivePlan = (ctx: Ctx) => loadPlanView(db, ctx, { status: "active" });
+export const listPausedProgrammes = (ctx: Ctx) => db.trainingPlan.findMany({
+  where: { userId: ctx.userId, status: "paused", deletedAt: null },
+  orderBy: { updatedAt: "desc" }, take: 20,
+  select: { id: true, name: true, weeks: true },
+});
+
+export async function setProgrammePaused(ctx: Ctx, raw: unknown) {
+  const { id, paused } = z.object({ id: z.uuid(), paused: z.boolean() }).parse(raw);
+  return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${ctx.userId}:training_plan`}))`;
+    const where = { id, userId: ctx.userId, deletedAt: null };
+    const plan = await tx.trainingPlan.findFirst({ where, select: { name: true, status: true } });
+    if (!plan) throw new NotFoundError("Training programme");
+    if (plan.status === (paused ? "paused" : "active")) return { name: plan.name, paused };
+    if (plan.status !== (paused ? "active" : "paused")) throw new InvalidInputError("This programme is no longer available for that change.");
+    if (!paused && await tx.trainingPlan.findFirst({ where: { userId: ctx.userId, status: "active", deletedAt: null }, select: { id: true } })) {
+      throw new InvalidInputError("Pause your current programme before resuming this one.");
+    }
+    await tx.trainingPlan.updateMany({ where, data: { status: paused ? "paused" : "active", version: { increment: 1 } } });
+    return { name: plan.name, paused };
+  });
+}
 
 function parseRule(value: unknown): ProgressionRule | null {
   const v = value as Partial<ProgressionRule> | null;

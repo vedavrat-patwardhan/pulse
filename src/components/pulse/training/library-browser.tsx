@@ -12,6 +12,7 @@ import { Sheet } from "@/components/sheet";
 import { Textarea } from "@/components/textarea";
 import { toast } from "@/components/toast-stack";
 import type { ExerciseView } from "@/modules/training";
+import { ExerciseGuide } from "./exercise-guide";
 import { useTrainAction } from "./use-train-action";
 
 const KIND_OPTIONS = [
@@ -175,7 +176,7 @@ export function LibraryBrowser({ exercises }: { exercises: ExerciseView[] }) {
       >
         {detail && (
           <dl className="space-y-3 text-[14px]">
-            {detail.instructions && <div><dt className="text-[12px] text-muted-foreground">How to do it</dt><dd>{detail.instructions}</dd></div>}
+            <div><ExerciseGuide key={detail.id} exercise={detail} /></div>
             {detail.cautions && <div><dt className="text-[12px] text-muted-foreground">Cautions</dt><dd>{detail.cautions}</dd></div>}
             <div><dt className="text-[12px] text-muted-foreground">Muscles</dt><dd>{[...detail.primaryMuscles, ...detail.secondaryMuscles.map((m) => `${m} (secondary)`)].join(", ") || "—"}</dd></div>
             <div><dt className="text-[12px] text-muted-foreground">Equipment</dt><dd>{detail.equipment ?? "—"}</dd></div>

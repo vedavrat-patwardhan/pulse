@@ -242,11 +242,13 @@ export function Timeline({
   );
   const slot = workout ? workoutSlot(activities, workout) : undefined;
   const minute = workout ? workoutMinute(activities, workout, slot) : null;
-  const position = minute === null ? -1 : visible.findIndex((block) => block.plannedStartMinute >= minute);
   const linked = workout?.session && activities.some((block) => block.trainingSessionId === workout.session?.id);
   const planned = workout && !linked && (!workout.session || workout.session.status === "in_progress")
-    ? <WorkoutRow workout={workout} minute={minute} date={date} today={today} />
+    ? <WorkoutRow workout={workout} minute={minute} date={date} today={today}
+        activityId={activities.find((block) => block.id === slot && block.category === workout.kind)?.id} />
     : null;
+  const shown = planned && slot ? visible.filter((block) => block.id !== slot) : visible;
+  const position = minute === null ? -1 : shown.findIndex((block) => block.plannedStartMinute >= minute);
 
   return (
     <ul className="border-t border-border">
@@ -260,7 +262,7 @@ export function Timeline({
       {leaving.map((a) => (
         <Leaving key={`leaving-${a.id}`} activity={a} />
       ))}
-      {visible.map((block, index) => (
+      {shown.map((block, index) => (
         <Fragment key={block.id}>
           {position === index && planned}
           {item(block)}

@@ -15,6 +15,7 @@ import { getAppCtx } from "@/lib/get-ctx";
 import { listVacations } from "@/modules/vacation";
 
 export const metadata: Metadata = { title: "Me", robots: { index: false, follow: false } };
+export const unstable_dynamicStaleTime = 60;
 
 async function MeContent() {
   const ctx = await getAppCtx();

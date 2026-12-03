@@ -92,6 +92,7 @@ export type SessionExerciseView = {
   id: string;
   exerciseId: string;
   name: string;
+  slug?: string | null;
   kind: string;
   loadType: string;
   primaryMuscles: string[];
@@ -141,6 +142,7 @@ export type SessionView = {
   /** Run: { blocks, repeat?, runType? }. Guided: { steps }. Gym: { volumeFactor? }. */
   prescription: Json | null;
   steps: GuidedStepView[];
+  flowGuides?: { id: string; slug: string | null; kind: string; instructions: string | null; cautions: string | null }[];
   run: { environment: string | null; runType: string | null; distanceM: number | null; durationSec: number | null; avgHr: number | null; maxHr: number | null; surface: string | null } | null;
   exercises: SessionExerciseView[];
   intervals: { order: number; type: string; plannedSec: number; actualSec: number | null }[];
@@ -289,14 +291,25 @@ async function createSession(ctx: Ctx, input: ReturnType<typeof startSessionSche
   try {
     return await db.$transaction(
       async (tx) => {
-        if (template && !input.plannedActivityId && readFlow(prescription)) {
+        if (template) {
           const key = `${ctx.userId}:workout:${template.id}`;
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}))`;
           const open = await tx.trainingSession.findFirst({
-            where: { userId: ctx.userId, sessionTemplateId: template.id, deletedAt: null, status: "in_progress" },
+            where: { userId: ctx.userId, sessionTemplateId: template.id, localDate: toDbDate(input.localDate), deletedAt: null, status: "in_progress" },
             select: { id: true },
           });
-          if (open) return { id: open.id, created: false };
+          if (open) {
+            if (input.plannedActivityId) {
+              const linked = await tx.plannedActivity.findFirst({
+                where: { userId: ctx.userId, trainingSessionId: open.id, deletedAt: null }, select: { id: true },
+              });
+              if (!linked) await tx.plannedActivity.updateMany({
+                where: { id: input.plannedActivityId, userId: ctx.userId, deletedAt: null },
+                data: { trainingSessionId: open.id },
+              });
+            }
+            return { id: open.id, created: false };
+          }
         }
 
         await tx.trainingSession.create({
@@ -387,7 +400,7 @@ export async function startSession(ctx: Ctx, rawInput: StartSessionInput): Promi
   }
   const { id, created } = await createSession(ctx, input, resolved);
 
-  if (created && input.plannedActivityId) {
+  if (input.plannedActivityId) {
     await syncActivity(ctx, id, (a) => (a.status === "upcoming" ? startActivity(ctx, { id: a.id, baseVersion: a.version }) : null));
   }
   const row = await db.trainingSession.findFirstOrThrow({ where: { id, userId: ctx.userId }, select: { id: true, kind: true, status: true } });
@@ -450,10 +463,15 @@ export async function getSession(ctx: Ctx, rawId: string): Promise<SessionView> 
   if (!s) throw new NotFoundError("TrainingSession");
 
   const exerciseIds = [...new Set(s.exercises.map((e) => e.exerciseId))];
-  const [records, previous, activity] = await Promise.all([
+  const flowIds = [...new Set(readFlow(s.prescription)?.steps.flatMap((step) => step.exerciseId ? [step.exerciseId] : []) ?? [])];
+  const [records, previous, activity, flowGuides] = await Promise.all([
     exerciseIds.length ? db.personalRecord.findMany({ where: { userId: ctx.userId, exerciseId: { in: exerciseIds } } }) : [],
     Promise.all(exerciseIds.map(async (eid) => [eid, await previousFor(ctx.userId, eid, s.id)] as const)),
     linkedActivity(ctx.userId, s.id),
+    flowIds.length ? db.exercise.findMany({
+      where: { id: { in: flowIds }, OR: [{ userId: null }, { userId: ctx.userId }] },
+      select: { id: true, slug: true, kind: true, instructions: true, cautions: true },
+    }) : [],
   ]);
   const prevBy = new Map(previous);
   const prescription = publicPrescription(s.prescription);
@@ -466,6 +484,7 @@ export async function getSession(ctx: Ctx, rawId: string): Promise<SessionView> 
       id: e.id,
       exerciseId: e.exerciseId,
       name: e.exercise.name,
+      slug: e.exercise.slug,
       kind: e.exercise.kind,
       loadType: e.exercise.loadType,
       primaryMuscles: e.exercise.primaryMuscles,
@@ -506,6 +525,7 @@ export async function getSession(ctx: Ctx, rawId: string): Promise<SessionView> 
     weekNumber: s.weekNumber,
     prescription,
     steps,
+    flowGuides,
     run:
       s.kind === "run"
         ? { environment: s.runEnvironment, runType: s.runType, distanceM: s.distanceM, durationSec: s.durationSec, avgHr: s.avgHr, maxHr: s.maxHr, surface: s.surface }
@@ -831,9 +851,11 @@ async function writeWorkoutSets(
   userId: string,
   sessionId: string,
   endedAt: Date,
-  entries: { exerciseId: string; sets: Pick<FlowResult, "reps" | "weightKg" | "durationSec">[] }[],
+  entries: { exerciseId: string; restSec?: number | null; sets: Pick<FlowResult, "reps" | "weightKg" | "durationSec">[] }[],
 ) {
-  const exercises = entries.map((entry, order) => ({ id: uuidv7(), userId, sessionId, exerciseId: entry.exerciseId, order }));
+  const exercises = entries.map((entry, order) => ({ id: uuidv7(), userId, sessionId, exerciseId: entry.exerciseId, order,
+    notes: entry.restSec == null ? undefined : `Rest after set: ${entry.restSec} s`,
+  }));
   if (!exercises.length) return;
   await tx.sessionExercise.createMany({ data: exercises });
   await tx.exerciseSet.createMany({
@@ -846,9 +868,9 @@ async function writeWorkoutSets(
 export async function logCompletedWorkout(ctx: Ctx, raw: WorkoutLogInput, now = new Date()) {
   const input = logWorkoutSchema.parse(raw);
   const startedAt = plannedToInstant(input.date, input.startMinute, ctx.tz);
-  const durationSec = input.durationMin * 60;
-  const endedAt = new Date(startedAt.getTime() + durationSec * 1000);
-  if (endedAt > now) throw new InvalidInputError("Choose a workout that has already finished.");
+  const durationSec = input.durationMin === null ? null : input.durationMin * 60;
+  const endedAt = durationSec === null ? null : new Date(startedAt.getTime() + durationSec * 1000);
+  if ((endedAt ?? startedAt) > now) throw new InvalidInputError("Choose a workout that has already finished.");
   await requireExercises(ctx, input.exercises.map((exercise) => exercise.exerciseId));
   return db.$transaction(async (tx) => {
     const inserted = await tx.trainingSession.createMany({
@@ -861,10 +883,10 @@ export async function logCompletedWorkout(ctx: Ctx, raw: WorkoutLogInput, now = 
       skipDuplicates: true,
     });
     if (inserted.count) {
-      await writeWorkoutSets(tx, ctx.userId, input.id, endedAt, input.exercises.map(({ exerciseId, sets, ...values }) => ({
-        exerciseId, sets: Array.from({ length: sets }, () => values),
+      await writeWorkoutSets(tx, ctx.userId, input.id, endedAt ?? startedAt, input.exercises.map(({ exerciseId, sets, restSec, ...values }) => ({
+        exerciseId, restSec, sets: Array.from({ length: sets }, () => values),
       })));
-      await materialisePRs(tx, ctx.userId, input.id, endedAt);
+      await materialisePRs(tx, ctx.userId, input.id, endedAt ?? startedAt);
     }
     const row = await tx.trainingSession.findFirst({
       where: { id: input.id, userId: ctx.userId, status: "completed", deletedAt: null },

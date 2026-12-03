@@ -33,7 +33,7 @@ export const DAILY_IMAGE_LIMIT = 20;
 /** A conversation idle for longer than this is not continued: the next message starts a new one. */
 export const CONVERSATION_IDLE_MS = 12 * 3_600_000;
 /** Stored conversations (and their Anthropic files) are purged this long after the last message. */
-export const CONVERSATION_RETENTION_MS = 7 * 86_400_000;
+export const CONVERSATION_RETENTION_MS = 30 * 86_400_000;
 /** A conversation with this many stored messages rolls over into a new one (with a local summary). */
 export const MAX_CONVERSATION_MESSAGES = 40;
 /** Files API files also expire on their own, a day after the purge would have removed them. */

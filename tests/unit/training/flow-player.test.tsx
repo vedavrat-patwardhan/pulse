@@ -37,7 +37,8 @@ describe("workout player", () => {
     render(<FlowPlayer session={session} flow={flow} />);
     act(() => vi.advanceTimersByTime(1));
     fireEvent.click(screen.getByRole("button", { name: "Play" }));
-    act(() => vi.advanceTimersByTime(750));
+    expect(screen.getByRole("heading", { name: "Get ready" })).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(5750));
     fireEvent.click(screen.getByRole("button", { name: "Pause" }));
     act(() => vi.advanceTimersByTime(5000));
     expect(screen.getByRole("heading", { name: "Warm-up" })).toBeInTheDocument();

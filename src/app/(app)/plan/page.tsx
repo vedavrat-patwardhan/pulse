@@ -5,6 +5,8 @@ import { recurrenceSummary, resolveWeekStart, toPlanDayView } from "@/components
 import { PlanWeek } from "@/components/pulse/plan/plan-week";
 import { WeekSkeleton } from "@/components/pulse/plan/plan-skeletons";
 import { getAppCtx } from "@/lib/get-ctx";
+import { isDefaultWorkoutBlock } from "@/components/pulse/today/timeline-workout-model";
+import { getPlanForDate, listPausedProgrammes } from "@/modules/training/application/programme";
 import { todayIn } from "@/lib/time";
 import { getWeek } from "@/modules/day";
 import { listTemplates, parseRecurrence } from "@/modules/routine";
@@ -21,7 +23,10 @@ async function WeekContent({ searchParams }: { searchParams: SearchParams }) {
   const today = todayIn(ctx.tz);
   const weekStartsOn = await getWeekStartsOn(ctx.userId);
   const weekStart = resolveWeekStart(typeof week === "string" ? week : undefined, today, weekStartsOn);
-  const [days, templates] = await Promise.all([getWeek(ctx, weekStart), listTemplates(ctx)]);
+  const [days, templates, hideLegacy] = await Promise.all([
+    getWeek(ctx, weekStart), listTemplates(ctx),
+    getPlanForDate(ctx, today).then((active) => active === null ? listPausedProgrammes(ctx).then((paused) => paused.length > 0) : false),
+  ]);
 
   return (
     <div>
@@ -30,7 +35,7 @@ async function WeekContent({ searchParams }: { searchParams: SearchParams }) {
         today={today}
         weekStart={weekStart}
         weekStartsOn={weekStartsOn}
-        days={days.map(toPlanDayView)}
+        days={days.map((day) => toPlanDayView(hideLegacy && day.localDate >= today ? { ...day, activities: day.activities.filter((block) => !isDefaultWorkoutBlock(block)) } : day))}
         templates={templates
           .filter((t) => t.active)
           .map((t) => ({

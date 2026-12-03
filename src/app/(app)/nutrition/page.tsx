@@ -12,17 +12,17 @@ import { todayIn } from "@/lib/time";
 import { getNutritionDay } from "@/modules/nutrition";
 
 export const metadata: Metadata = { title: "Nutrition" };
+export const unstable_dynamicStaleTime = 60;
 
 type SearchParams = Promise<{ date?: string | string[] }>;
 
 // Auth, the user's timezone and ?date= are request data: read inside <Suspense>.
 async function NutritionContent({ searchParams }: { searchParams: SearchParams }) {
-  const params = await searchParams;
-  const ctx = await getAppCtx();
+  const [params, ctx] = await Promise.all([searchParams, getAppCtx()]);
   const today = todayIn(ctx.tz);
   const requested = Array.isArray(params.date) ? params.date[0] : params.date;
   const date = isLocalDate(requested) ? requested : today;
-  const day = await getNutritionDay(ctx, { localDate: date });
+  const day = getNutritionDay(ctx, { localDate: date });
 
   return (
     <div className="py-4 md:py-6">
@@ -42,10 +42,16 @@ async function NutritionContent({ searchParams }: { searchParams: SearchParams }
         </nav>
       </div>
       <div className="mt-6">
-        <NutritionDayView day={day} tz={ctx.tz} />
+        <Suspense fallback={<p role="status" className="text-sm text-muted-foreground">Loading nutrition…</p>}>
+          <NutritionNumbers request={day} tz={ctx.tz} />
+        </Suspense>
       </div>
     </div>
   );
+}
+
+async function NutritionNumbers({ request, tz }: { request: ReturnType<typeof getNutritionDay>; tz: string }) {
+  return <NutritionDayView day={await request} tz={tz} />;
 }
 
 export default function NutritionPage({ searchParams }: { searchParams: SearchParams }) {

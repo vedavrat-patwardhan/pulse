@@ -1,5 +1,6 @@
 import { uuidv7 } from "uuidv7";
 import type { Ctx } from "@/lib/context";
+import { db } from "@/lib/db";
 import {
   CONVERSATION_IDLE_MS,
   CONVERSATION_RETENTION_MS,
@@ -43,7 +44,7 @@ export async function resolveConversation(ctx: Ctx, requestedId: string | undefi
   return { id: await startConversation(ctx, now), carriedSummary: null, created: true };
 }
 
-async function startConversation(ctx: Ctx, now: Date): Promise<string> {
+export async function startConversation(ctx: Ctx, now: Date): Promise<string> {
   const id = uuidv7();
   await createConversation({ id, userId: ctx.userId, lastMessageAt: now, expiresAt: new Date(now.getTime() + CONVERSATION_RETENTION_MS) });
   return id;
@@ -60,6 +61,21 @@ export async function getLatestConversation(ctx: Ctx, now: Date = new Date()): P
   if (!conv || conv.expiresAt.getTime() <= now.getTime() || now.getTime() - conv.lastMessageAt.getTime() >= CONVERSATION_IDLE_MS) {
     return { conversationId: null, items: [] };
   }
+  return getConversationTranscript(ctx, conv.id, now);
+}
+
+export async function listConversationHistory(ctx: Ctx, now = new Date()) {
+  const conversations = await db.assistantConversation.findMany({
+    where: { userId: ctx.userId, expiresAt: { gt: now }, messages: { some: { userId: ctx.userId } } },
+    orderBy: [{ lastMessageAt: "desc" }, { id: "desc" }], take: 40,
+    select: { id: true, title: true, lastMessageAt: true },
+  });
+  return conversations.map((item) => ({ ...item, lastMessageAt: item.lastMessageAt.toISOString() }));
+}
+
+export async function getConversationTranscript(ctx: Ctx, id: string, now = new Date()) {
+  const conv = await findConversation(ctx.userId, id);
+  if (!conv || conv.expiresAt <= now) return { conversationId: null, items: [] as DisplayItem[] };
   const [messages, actions] = await Promise.all([listMessages(ctx.userId, conv.id), listActions(ctx.userId, conv.id)]);
   const shown: Array<{ at: number; item: DisplayItem }> = [];
   for (const m of messages) {

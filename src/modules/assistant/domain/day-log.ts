@@ -20,6 +20,7 @@ const exercise = z.object({
   reps: z.number().int().min(1).max(1000).nullable(),
   durationSec: z.number().int().min(1).max(10800).nullable(),
   weightKg: z.number().min(0).max(1000).nullable(),
+  restSec: z.number().int().min(0).max(3600).nullable().optional(),
 });
 
 const entry = z.object({
@@ -27,6 +28,7 @@ const entry = z.object({
   title: z.string().trim().min(1).max(100),
   minute: z.number().int().min(0).max(1439).nullable(),
   durationMin: z.number().int().min(1).max(600).nullable(),
+  distanceM: z.number().min(1).max(1_000_000).nullable().optional(),
   amountMl: z.number().int().min(1).max(3000).nullable(),
   mealType: z.enum(DAY_LOG_MEALS).nullable(),
   food: z.array(item).max(20),
@@ -37,6 +39,8 @@ const entry = z.object({
 export const dayLogDraftSchema = z.object({
   date: localDateSchema,
   entries: z.array(entry).max(30),
+  pauseProgramme: z.object({ weeks: z.number().int().min(1).max(52).nullable() }).nullable(),
+  questions: z.array(z.string().trim().min(1).max(280)).max(6),
 });
 
 export const reviewedEntrySchema = entry.extend({ id: z.uuid() });
@@ -49,6 +53,10 @@ export type ReviewedEntry = z.infer<typeof reviewedEntrySchema>;
 export type ReviewedDayLog = z.infer<typeof reviewedDayLogSchema>;
 
 export function asksToLogDay(message: string) {
-  return /\b(?:update|log|record|add to|backfill)\b.{0,35}\b(?:timeline|my (?:day|morning)|today[’']?s (?:day|activities))\b/i.test(message)
-    && /\b(?:woke|drank|had|ate|did|walked|finished|worked out)\b/i.test(message);
+  const completed = /\b(?:woke|dr[au]nk|had|ate|did|walked|ran|finished|worked out|started|completed|lifted)\b/i.test(message);
+  const workoutReport = /\b(?:sets?|reps?|repetitions?|goblet|push.?ups?|squats?|pranayam[a]?|yoga|exercises?)\b/i.test(message);
+  const diary = /\b(?:update|log|record|add to|backfill)\b.{0,45}\b(?:timeline|my (?:day|morning|workout)|today[’']?s (?:day|activities|workout))\b/i.test(message);
+  const programmeChange = /\b(?:remove|pause|stop|suspend|take.{0,20}off)\b[\s\S]{0,115}\b(?:programme|program|training plan|workout plan|\d{1,2}[ -]weeks?)\b/i.test(message);
+  const multipleEvents = /\b(?:then|afterwards|followed by|also|and (?:I )?(?:drank|drunk|ate|walked|did))\b/i.test(message) && /\b(?:water|walk(?:ed|ing)?|lunch|breakfast|dinner|workout|gym|yoga)\b/i.test(message);
+  return programmeChange || (completed && (diary || (workoutReport && (multipleEvents || message.length >= 75))));
 }

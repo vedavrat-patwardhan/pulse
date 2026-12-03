@@ -27,6 +27,8 @@ import { useSecondClock } from "../today/use-clock";
 import { primeAudio } from "./cues";
 import { ExercisePicker } from "./exercise-picker";
 import { formatKg, repRange, shortDate } from "./format";
+import { CoachVoice } from "./coach-voice";
+import { ExerciseGuide } from "./exercise-guide";
 import { RestTimer, useRestTimer } from "./rest-timer";
 import { RpePicker } from "./rpe-picker";
 import { useTrainAction } from "./use-train-action";
@@ -182,6 +184,9 @@ export function GymSession({ session }: { session: SessionView }) {
   };
 
   const target = focus?.target;
+  const restEnd = rest.rest ? rest.rest.startedAt + rest.rest.durationSec * 1000 : 0;
+  const rests = rest.rest && restEnd > now ? rest.rest : null;
+  const setRemaining = focus ? Math.max(0, (focus.target?.sets ?? 0) - focusSets.length) : 0;
   const timed = focus ? isTimed(focus) : false;
   const totalRows = focus ? Math.max(target?.sets ?? 3, focusSets.length + 1) : 0;
 
@@ -198,6 +203,13 @@ export function GymSession({ session }: { session: SessionView }) {
         <Button className="min-h-11" onClick={() => setFinishOpen(true)}>Finish</Button>
       </div>
 
+      <div className="mt-2">
+        <CoachVoice active={restEnd > 0 && !finishOpen} phase={focus && restEnd ? {
+          key: `${rest.rest?.startedAt}:${rests ? "rest" : "next"}`, name: focus.name,
+          startedAt: rests?.startedAt ?? restEnd, seconds: rests?.durationSec ?? 1,
+          rest: Boolean(rests), next: setRemaining ? focus.name : undefined, remainingSets: setRemaining,
+        } : null} />
+      </div>
       {exercises.length === 0 ? (
         <div className="mt-8 rounded-[10px] border border-dashed border-border p-8 text-center">
           <p className="font-display text-[22px]">An empty workout</p>
@@ -248,13 +260,7 @@ export function GymSession({ session }: { session: SessionView }) {
                 {bestText(focus) && <div className="flex gap-2"><dt className="w-20 shrink-0 text-muted-foreground">Best</dt><dd className="tabular-nums">{bestText(focus)}</dd></div>}
               </dl>
               {focus.suggestion?.text && <p className="mt-2 rounded-[8px] bg-muted px-3 py-2 text-[13px]">{focus.suggestion.text}</p>}
-              {focus.cautions && <p className="mt-2 text-[12px] text-muted-foreground">{focus.cautions}</p>}
-              {focus.instructions && (
-                <details className="mt-2 text-[13px] text-muted-foreground">
-                  <summary className="min-h-8 cursor-pointer">How to do it</summary>
-                  <p className="mt-1">{focus.instructions}</p>
-                </details>
-              )}
+              <ExerciseGuide key={focus.exerciseId} exercise={focus} />
 
               <ol className="mt-4 space-y-2">
                 {Array.from({ length: totalRows }, (_, i) => {

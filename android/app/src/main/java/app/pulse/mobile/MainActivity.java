@@ -95,6 +95,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         web.onPause();
+        bridge.stopCoachVoice();
         CookieManager.getInstance().flush();
         super.onPause();
     }
@@ -115,6 +116,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (fileResult != null) fileResult.onReceiveValue(null);
+        bridge.closeCoachVoice();
         root.removeView(web);
         web.destroy();
         super.onDestroy();
@@ -185,6 +187,7 @@ public final class MainActivity extends Activity {
             root.removeView(view);
             view.destroy();
             fileResult = null;
+            bridge.closeCoachVoice();
             attachWebView();
             failedPage = lastPage;
             offline.setVisibility(View.VISIBLE);

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
+import { flowKind } from "@/modules/training/domain/flow";
 import { formatMinute } from "@/lib/time";
 import { CATEGORY_LABEL, type Category } from "../category-meta";
 import { FlowSteps, WorkoutStartButton } from "../training/coach-ui";
@@ -58,9 +59,10 @@ export function RoutineDetails({ block, exercises }: { block: TimelineBlock; exe
   );
 }
 
-export function WorkoutRow({ workout, minute, date, today }: { workout: TimelineWorkout; minute: number | null; date: string; today: string }) {
+export function WorkoutRow({ workout, minute, date, today, activityId }: { workout: TimelineWorkout; minute: number | null; date: string; today: string; activityId?: string }) {
   const { flow, summary, exercises, session } = workout;
   const hasDetails = flow !== null || exercises.length > 0;
+  const kind = flowKind.safeParse(workout.kind);
   return (
     <li className="border-b border-border bg-primary/5 px-3 py-3 sm:px-4">
       <div className="flex items-start gap-3">
@@ -78,7 +80,7 @@ export function WorkoutRow({ workout, minute, date, today }: { workout: Timeline
               {flow ? <FlowSteps flow={flow} /> : <ExerciseList exercises={exercises} />}
             </Details>
           )}
-          {date === today && !session && flow && <div className="mt-2"><WorkoutStartButton id={workout.id} kind={flow.kind} date={date} /></div>}
+          {date === today && !session && kind.success && <div className="mt-2"><WorkoutStartButton id={workout.id} kind={kind.data} date={date} activityId={activityId} /></div>}
           {date === today && session?.status === "in_progress" && (
             <Link className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-primary" href={sessionHref(workout.kind, session.id)}>Resume workout</Link>
           )}

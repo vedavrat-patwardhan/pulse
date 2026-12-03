@@ -57,12 +57,12 @@ export function CoachPanel({ id, title, description, children }: { id: string; t
   );
 }
 
-export function WorkoutStartButton({ id, kind, date }: { id: string; kind: WorkoutFlow["kind"]; date: string }) {
+export function WorkoutStartButton({ id, kind, date, activityId }: { id: string; kind: WorkoutFlow["kind"]; date: string; activityId?: string }) {
   const requestId = useRef<string | null>(null);
   const { pending, run, router } = useTrainAction();
   async function start() {
     requestId.current ??= uuidv7();
-    const result = await run(() => startSessionAction({ id: requestId.current!, localDate: date, kind, sessionTemplateId: id }));
+    const result = await run(() => startSessionAction({ id: requestId.current!, localDate: date, kind, sessionTemplateId: id, plannedActivityId: activityId }));
     if (result) router.push(sessionHref(result.kind, result.id));
   }
   return <Button size="sm" className="min-h-10" loading={pending} onClick={() => void start()}>Start workout</Button>;

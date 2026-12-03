@@ -1,13 +1,10 @@
 import { toFile } from "@anthropic-ai/sdk";
 import type { BetaMessage, BetaMessageParam, MessageCreateParamsBase } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { uuidv7 } from "uuidv7";
-import type { Prisma } from "@/generated/prisma/client";
 import type { Ctx } from "@/lib/context";
 import { db } from "@/lib/db";
-import { isUniqueViolation } from "@/lib/errors";
 import { formatMinute, todayIn } from "@/lib/time";
 import {
-  CONVERSATION_RETENTION_MS,
   ADVISOR_BETA,
   ADVISOR_MAX_TOKENS,
   ADVISOR_MAX_USES,
@@ -21,7 +18,7 @@ import {
 import { buildContextText, undoneLines } from "../domain/context";
 import { parseHHMM } from "../domain/hhmm";
 import { validateImages, type ImageInput } from "../domain/images";
-import { addUsage, callCost, totalInput, ZERO_USAGE, type AdvisorCall, type CallUsage } from "../domain/pricing";
+import { addUsage, callCost, totalInput, ZERO_USAGE, type CallUsage } from "../domain/pricing";
 import { allowedToolNames, routeTurn, SONNET_ROUTE, type Route } from "../domain/model-router";
 import { displayTextOf, isToolResultMessage, recentToolNames, replayAssistantContent, summaryRow, toApiMessages, type ApiMessage } from "../domain/replay";
 import type { ChatEvent, TurnUsage } from "../domain/sse";
@@ -45,23 +42,13 @@ export class NotConfiguredError extends Error {
   }
 }
 
-/** Two requests wrote to the same conversation at once. */
-export class BusyError extends Error {
-  readonly code = "BUSY" as const;
-  constructor() {
-    super("Tempo is still working on your last message. Try again in a moment.");
-    this.name = "BusyError";
-  }
-}
-
 export type ChatInput = { conversationId?: string; message: string; images?: ImageInput[] };
 /** `clock` (milliseconds) and `budget` exist so tests can play a slow turn without waiting. */
 export type ChatDeps = { client: AnthropicLike | null; now?: () => Date; clock?: () => number; budget?: TurnBudget };
 export type PreparedChat = { conversationId: string; run(signal?: AbortSignal): AsyncGenerator<ChatEvent, void, void> };
 
-type Row = { role: "user" | "assistant"; content: unknown; displayText?: string | null; usage?: ModelUsage };
-
-type ModelUsage = { call: CallUsage; model: string | null; advisor: AdvisorCall[] };
+import { appendMessages, BusyError, type ModelUsage } from "./messages";
+export { BusyError } from "./messages";
 
 const jsonClone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
@@ -70,44 +57,6 @@ function waterEntryKey(input: unknown, today: string): string | undefined {
   if (!parsed.success) return undefined;
   const { amount_ml, date, time } = parsed.data;
   return JSON.stringify([date ?? today, time ? parseHHMM(time) : null, amount_ml]);
-}
-
-/** Append-only: new rows get the next seqs; nothing earlier is ever touched. Returns the new message ids. */
-async function appendMessages(ctx: Ctx, conversationId: string, rows: Row[], now: Date, title?: string): Promise<string[]> {
-  const ids = rows.map(() => uuidv7());
-  try {
-    await db.$transaction(async (tx) => {
-      const last = await tx.assistantMessage.aggregate({ where: { userId: ctx.userId, conversationId }, _max: { seq: true } });
-      let seq = last._max.seq ?? 0;
-      await tx.assistantMessage.createMany({
-        data: rows.map((r, i) => ({
-          id: ids[i]!,
-          userId: ctx.userId,
-          conversationId,
-          seq: ++seq,
-          role: r.role,
-          content: r.content as Prisma.InputJsonValue,
-          displayText: r.displayText ?? null,
-          inputTokens: r.usage ? totalInput(r.usage.call) : null,
-          outputTokens: r.usage?.call.outputTokens ?? null,
-          uncachedInputTokens: r.usage?.call.uncachedInputTokens ?? null,
-          cacheReadTokens: r.usage?.call.cacheReadTokens ?? null,
-          cacheWriteTokens: r.usage?.call.cacheWriteTokens ?? null,
-          model: r.usage?.model ?? null,
-          advisorUsage: r.usage && r.usage.advisor.length > 0 ? (r.usage.advisor as unknown as Prisma.InputJsonValue) : undefined,
-        })),
-      });
-      await tx.assistantConversation.updateMany({
-        where: { id: conversationId, userId: ctx.userId },
-        data: { lastMessageAt: now, expiresAt: new Date(now.getTime() + CONVERSATION_RETENTION_MS) },
-      });
-      if (title) await tx.assistantConversation.updateMany({ where: { id: conversationId, userId: ctx.userId, title: null }, data: { title } });
-    });
-  } catch (err) {
-    if (isUniqueViolation(err)) throw new BusyError();
-    throw err;
-  }
-  return ids;
 }
 
 /**

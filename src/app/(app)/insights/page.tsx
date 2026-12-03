@@ -11,6 +11,7 @@ import { INSIGHT_RANGES, getInsights, isoWeekStart, type InsightRange } from "@/
 import { monthTitle, weekTitle } from "@/modules/reports/domain/periods";
 
 export const metadata: Metadata = { title: "Insights" };
+export const unstable_dynamicStaleTime = 60;
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);

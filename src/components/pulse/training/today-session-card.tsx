@@ -101,7 +101,7 @@ export function TodaySessionCard({ data }: { data: TodayCardData }) {
             Start
           </Button>
         ) : null}
-        {!resume && (!scheduled || scheduled.kind === "rest" || scheduled.session?.status === "completed") && (
+        {!resume && (
           <Button variant="secondary" className="min-h-11" loading={busy === "gym"} onClick={() => void begin("gym", null)}>
             Start an unplanned workout
           </Button>

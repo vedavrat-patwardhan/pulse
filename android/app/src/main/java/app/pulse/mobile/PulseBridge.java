@@ -8,6 +8,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.speech.RecognizerIntent;
+import android.speech.tts.TextToSpeech;
 import android.webkit.WebView;
 import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebViewCompat;
@@ -26,6 +27,8 @@ final class PulseBridge {
     private final ReminderLogs logs;
     private Reply notificationReply;
     private Reply voiceReply;
+    private TextToSpeech coachVoice;
+    private boolean speechReady;
 
     private record Reply(int id, JavaScriptReplyProxy proxy) {
         void send(Object value) {
@@ -78,6 +81,14 @@ final class PulseBridge {
                     }
                     reply.send(status());
                 }
+                case "prepareCoachVoice" -> prepareCoachVoice(reply);
+                case "speakCoachVoice" -> {
+                    String text = request.optString("value", "").trim();
+                    boolean spoken = speechReady && !text.isEmpty() && text.length() <= 300
+                            && coachVoice.speak(text, TextToSpeech.QUEUE_FLUSH, null, "pulse-workout-cue") == TextToSpeech.SUCCESS;
+                    reply.send(spoken);
+                }
+                case "stopCoachVoice" -> { stopCoachVoice(); reply.send(true); }
                 case "voiceTyping" -> openVoice(reply, request.optString("value"));
                 default -> reply.send(JSONObject.NULL);
             }
@@ -127,6 +138,34 @@ final class PulseBridge {
             // The status values are booleans.
         }
         notificationReply = null;
+    }
+
+    private void prepareCoachVoice(Reply reply) {
+        if (coachVoice != null) {
+            reply.send(speechReady);
+            return;
+        }
+        coachVoice = new TextToSpeech(activity, result -> activity.runOnUiThread(() -> {
+            if (coachVoice == null) return;
+            speechReady = result == TextToSpeech.SUCCESS
+                    && coachVoice.setLanguage(Locale.ENGLISH) >= TextToSpeech.LANG_AVAILABLE;
+            if (speechReady) coachVoice.setSpeechRate(1.15f);
+            else {
+                coachVoice.shutdown();
+                coachVoice = null;
+            }
+            reply.send(speechReady);
+        }));
+    }
+
+    void stopCoachVoice() {
+        if (coachVoice != null) coachVoice.stop();
+    }
+
+    void closeCoachVoice() {
+        if (coachVoice != null) coachVoice.shutdown();
+        coachVoice = null;
+        speechReady = false;
     }
 
     private void openVoice(Reply reply, String language) {

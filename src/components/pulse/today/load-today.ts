@@ -10,13 +10,13 @@ import { getCheckIn, getPainWarnings } from "@/modules/recovery";
 import { getSleepRange } from "@/modules/sleep";
 import { getStepsRange } from "@/modules/steps";
 import { getActiveSession, getScheduledSession, type ScheduledSession } from "@/modules/training";
-import { getPlanForDate } from "@/modules/training/application/programme";
+import { getPlanForDate, listPausedProgrammes } from "@/modules/training/application/programme";
 import { listWorkoutsForDay, resolveTemplateFor } from "@/modules/training/application/sessions";
 import { adjustSets } from "@/modules/training/domain/programme";
 import { estimateFlowMinutes, readFlow } from "@/modules/training/domain/flow";
 import { buildTimeline, type RunPrescription } from "@/modules/training/domain/run";
 import { weekStartOf } from "./activity-model";
-import type { TimelineBlock, TimelineWorkout } from "./timeline-workout-model";
+import { isDefaultWorkoutBlock, type TimelineBlock, type TimelineWorkout } from "./timeline-workout-model";
 import type { Loaded, TodayExtras } from "./today-model";
 
 async function settle<T>(label: string, work: () => Promise<T>): Promise<Loaded<T>> {
@@ -98,6 +98,7 @@ export async function loadToday(ctx: Ctx, date: string, weekRequest = getWeek(ct
   const weekStart = weekStartOf(date);
   const shared = { today, date, tz: ctx.tz, serverNow, weekStart };
   const plan = getPlanForDate(ctx, date);
+  const pausedWithoutReplacement = date >= today ? plan.then((active) => active === null ? listPausedProgrammes(ctx).then((paused) => paused.length > 0) : false) : Promise.resolve(false);
   const scheduledRequest = getScheduledSession(ctx, date, { plan, includeRunGuard: date === today });
   const scheduledWorkout = settle("training schedule", async () => toTimelineWorkout(ctx, await scheduledRequest));
 
@@ -105,11 +106,12 @@ export async function loadToday(ctx: Ctx, date: string, weekRequest = getWeek(ct
     const day = await weekRequest.then((week) => week.find((entry) => entry.localDate === date));
     const activities = day?.activities ?? [];
     const vacation = day?.onVacation ?? false;
-    const [workout, routine] = await Promise.all([
+    const [workout, routine, hideLegacy] = await Promise.all([
       scheduledWorkout,
       settle("guided routines", () => vacation ? Promise.resolve({}) : getRoutineSteps(ctx, date, activities, plan)),
+      pausedWithoutReplacement,
     ]);
-    return { ...shared, kind: "preview" as const, activities,
+    return { ...shared, kind: "preview" as const, activities: hideLegacy ? activities.filter((block) => !isDefaultWorkoutBlock(block)) : activities,
       workout: !vacation && workout.ok ? workout.data : null,
       routine: routine.ok ? routine.data : {},
       vacation,
@@ -117,7 +119,7 @@ export async function loadToday(ctx: Ctx, date: string, weekRequest = getWeek(ct
   }
 
   const dayRequest = getDay(ctx, date);
-  const [day, week, nutrition, checkIn, sleep, steps, pain, training, workouts, workout, routine] = await Promise.all([
+  const [day, week, nutrition, checkIn, sleep, steps, pain, training, workouts, workout, routine, hideLegacy] = await Promise.all([
     dayRequest,
     weekRequest,
     settle("nutrition", async () => {
@@ -163,12 +165,13 @@ export async function loadToday(ctx: Ctx, date: string, weekRequest = getWeek(ct
       const day = await dayRequest;
       return day.onVacation ? {} : getRoutineSteps(ctx, date, day.activities, plan);
     }),
+    pausedWithoutReplacement,
   ]);
   const extras: TodayExtras = { nutrition, checkIn, sleep, steps, pain, training };
   // Only days that already have a plan carry a figure; the viewed day is overridden live on the client.
   const weekPct = week.map((d) => (d.plan ? summarizeDay(d.activities, 0, { onVacation: d.onVacation }).completionPct : null));
 
-  return { ...shared, kind: "day" as const, activities: day.activities, nowMinute: day.nowMinute,
+  return { ...shared, kind: "day" as const, activities: hideLegacy ? day.activities.filter((block) => !isDefaultWorkoutBlock(block)) : day.activities, nowMinute: day.nowMinute,
     vacation: day.vacation, weekPct, extras,
     workout: !day.onVacation && workout.ok ? workout.data : null,
     routine: routine.ok ? routine.data : {},

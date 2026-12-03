@@ -1,11 +1,7 @@
 import type { Ctx } from "@/lib/context";
-import { getUser } from "@/lib/auth";
-import { db } from "@/lib/db";
-import { ensureProfile } from "@/modules/profile/application/ensure-profile";
+import { ensureProfileOnce, getUser } from "@/lib/auth";
 
 // Shared by the assistant route handlers (a plain module, not a route: it exports no HTTP methods).
-
-const DEFAULT_TZ = "Asia/Kolkata";
 
 export const unauthorized = () => Response.json({ error: "unauthorized" }, { status: 401 });
 
@@ -13,9 +9,8 @@ export const unauthorized = () => Response.json({ error: "unauthorized" }, { sta
 export async function routeCtx(): Promise<Ctx | null> {
   const user = await getUser();
   if (!user) return null;
-  await ensureProfile(user.id);
-  const settings = await db.userSettings.findUnique({ where: { userId: user.id }, select: { timezone: true } });
-  return { userId: user.id, tz: settings?.timezone ?? DEFAULT_TZ };
+  const { tz } = await ensureProfileOnce(user.id);
+  return { userId: user.id, tz };
 }
 
 /** CSRF guard: JSON only, and the browser must say the request is same-origin. */

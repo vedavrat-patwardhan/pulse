@@ -1,6 +1,7 @@
 "use server";
 
 import { runAction } from "@/lib/run-action";
+import { setProgrammePaused } from "@/modules/training/application/programme";
 import {
   abandonSession,
   addExerciseToSession,
@@ -96,6 +97,9 @@ export async function noteSessionExerciseAction(input: NoteSessionExerciseInput)
 // ── Programme ───────────────────────────────────────────────────────────────
 export async function createDefaultProgrammeAction(input: CreateDefaultProgrammeInput) {
   return runAction(HOME, async (ctx) => (await createDefaultProgramme(ctx, input)).plan.id);
+}
+export async function setProgrammePausedAction(input: { id: string; paused: boolean }) {
+  return runAction([...HOME, "/train/programme", "/train/coach"], (ctx) => setProgrammePaused(ctx, input));
 }
 export async function updateTemplateExerciseAction(input: UpdateTemplateExerciseInput) {
   return runAction(PROGRAMME, (ctx) => updateSessionTemplateExercise(ctx, input));
