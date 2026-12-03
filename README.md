@@ -4,7 +4,7 @@
 
 PULSE is a personal health and performance app (installable PWA) for planning the day and recording training, nutrition, water, sleep, recovery, body metrics and progress photos, then analysing trends over time. It works offline (logging is queued and synced when you are back online), sends optional reminders, and keeps every account's data separate. It is built for one owner and a small circle of family and friends.
 
-Live: https://pulse-vp.netlify.app
+Live: https://pulse-vpp.vercel.app
 
 ## Stack
 
@@ -15,8 +15,8 @@ Live: https://pulse-vp.netlify.app
 | Data | Supabase Postgres, Prisma 7 (Prisma Migrate is the only migration system) |
 | Auth / files | Supabase Auth (email + password, cookie sessions), Supabase Storage (private bucket `progress-photos`) |
 | Offline | Hand-written service worker (`public/sw.js`), Dexie (IndexedDB) operation queue, `/api/sync` |
-| Reminders | Web Push (`web-push`) driven by a Netlify scheduled function |
-| Hosting | Netlify |
+| Reminders | On-device Android alarms and optional Web Push with a legacy Netlify schedule |
+| Hosting | Vercel (Mumbai) |
 | Tests | Vitest (unit and integration), Playwright (E2E) |
 
 ## Local setup
@@ -41,7 +41,7 @@ Use `./node_modules/.bin/prisma` rather than `pnpm exec prisma` (pnpm's build-sc
 | Script | What it does |
 |---|---|
 | `pnpm dev` | Start the Next.js dev server |
-| `pnpm build` | `prisma generate` then `next build` (what Netlify runs) |
+| `pnpm build` | `prisma generate` then `next build` |
 | `pnpm start` | Serve the production build |
 | `pnpm lint` | ESLint |
 | `pnpm test` | Unit tests (Vitest, `unit` project) |
@@ -84,13 +84,13 @@ docs/            documentation (index in docs/README.md)
 
 ## Deploy
 
-Netlify builds and deploys every push to `main` (`netlify.toml`: `pnpm build`, Node 22, functions in `netlify/functions`). Database migrations are not run by the build; apply them yourself before or with a release that needs them (see [docs/operations.md](docs/operations.md)).
+Vercel builds Pulse from `main` with `pnpm build`. Apply any required database migrations in the order described in [docs/operations.md](docs/operations.md).
 
-Environment variables (set in Netlify site settings; names only):
+Production environment variables (set in Vercel project settings):
 
 | Variable | Purpose |
 |---|---|
-| `NEXT_PUBLIC_APP_URL` | Public site URL |
+| `NEXT_PUBLIC_APP_URL` | `https://pulse-vpp.vercel.app` |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Supabase API URL and publishable key |
 | `SUPABASE_SECRET_KEY` | Server-only admin key (photos, account deletion) |
 | `DATABASE_URL` | Pooled connection used at runtime |

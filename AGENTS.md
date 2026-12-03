@@ -10,4 +10,4 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 ## Production releases
 
-After verifying the user's changes, push them to `main` and verify the Netlify production deploy. Follow [docs/operations.md](docs/operations.md) for migration order and deployment checks. Honor requests to hold or preview a release.
+After verifying the user's changes, push them to `main` and verify the Vercel production deploy at https://pulse-vpp.vercel.app. Follow [docs/operations.md](docs/operations.md) for migration order and deployment checks. Honor requests to hold or preview a release.

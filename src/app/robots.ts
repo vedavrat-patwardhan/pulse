@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://pulse-vp.netlify.app";
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://pulse-vpp.vercel.app";
 
 export default function robots(): MetadataRoute.Robots {
   return {

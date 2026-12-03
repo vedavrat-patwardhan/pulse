@@ -110,10 +110,10 @@ Gaps: no axe spec (see Accessibility); `playwright.config.ts` also references of
 
 | Item | Status | Evidence |
 |---|---|---|
-| Netlify builds `main` with `pnpm build`, Node 22 | ✅ | `netlify.toml` |
-| Netlify environment variables set (names only) | ⚠️ | Verify in the Netlify UI: `NEXT_PUBLIC_APP_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `DATABASE_URL`, `DIRECT_URL`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`, `CRON_SECRET` |
-| Scheduled function `send-reminders` (every 5 minutes) active on the published deploy | ⚠️ | Check Netlify > Functions; it runs only on published deploys and needs `CRON_SECRET` |
-| Migrations applied to production before the release that needs them | ⚠️ | Manual step: `./node_modules/.bin/prisma migrate deploy` ([operations.md](operations.md)); the Netlify build does not run them |
+| Vercel builds `main` with `pnpm build` | ✅ | Vercel deployment status and https://pulse-vpp.vercel.app |
+| Vercel production environment variables set | ⚠️ | Check the [production environment variables](../README.md#deploy) |
+| Scheduled function `send-reminders` runs every 5 minutes | ⚠️ | Check Netlify → Functions. This schedule drives browser push, and Android schedules reminders locally |
+| Migrations applied to production before the release that needs them | ⚠️ | Manual step in [operations.md](operations.md) |
 | Supabase Auth: sign-ups ON, Confirm email OFF | ⚠️ | Dashboard setting; verify |
 | Supabase Auth: minimum password length 10 | ⚠️ | Dashboard setting (the app enforces 10 itself, Supabase endpoints do not unless set) |
 | Supabase Auth: site URL and redirect URLs match the production URL (and any local URL you use) | ⚠️ | Dashboard setting; verify |

@@ -9,7 +9,7 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 final class WearApi {
-    private static final String BASE = "https://pulse-vp.netlify.app/api/v1/wear";
+    private static final String BASE = "https://pulse-vpp.vercel.app/api/v1/wear";
     private static final int MAX_RESPONSE_CHARS = 512_000;
 
     static final class ApiException extends IOException {

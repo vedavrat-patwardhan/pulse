@@ -29,9 +29,11 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 public final class MainActivity extends Activity {
-    static final String ORIGIN = "https://pulse-vp.netlify.app";
+    private static final String HOST = "pulse-vpp.vercel.app";
+    static final String ORIGIN = "https://" + HOST;
     static final String ACTION_REMINDER = "app.pulse.reminders.OPEN_TODAY";
     private static final String TODAY = ORIGIN + "/today";
+    private static final String SAVED_ORIGIN = "pulse.web.origin";
     private static final int CHOOSE_FILE = 10;
     private FrameLayout root;
     private WebView web;
@@ -53,7 +55,9 @@ public final class MainActivity extends Activity {
         root.addView(offline, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
         attachWebView();
-        if (state == null || web.restoreState(state) == null) web.loadUrl(TODAY);
+        if (state == null || !ORIGIN.equals(state.getString(SAVED_ORIGIN)) || web.restoreState(state) == null) {
+            web.loadUrl(TODAY);
+        }
     }
 
     private void attachWebView() {
@@ -102,6 +106,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
+        state.putString(SAVED_ORIGIN, ORIGIN);
         web.saveState(state);
         super.onSaveInstanceState(state);
     }
@@ -140,7 +145,7 @@ public final class MainActivity extends Activity {
     }
 
     static boolean isPulseOrigin(Uri uri) {
-        return "https".equals(uri.getScheme()) && "pulse-vp.netlify.app".equals(uri.getHost())
+        return "https".equals(uri.getScheme()) && HOST.equals(uri.getHost())
                 && (uri.getPort() == -1 || uri.getPort() == 443) && uri.getUserInfo() == null;
     }
 

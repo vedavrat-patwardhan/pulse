@@ -15,7 +15,7 @@ const newsreader = Newsreader({
   display: "swap",
 });
 
-const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://pulse-vp.netlify.app";
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "https://pulse-vpp.vercel.app";
 const TITLE = "PULSE — Your health. Your rhythm.";
 const DESCRIPTION =
   "PULSE is a personal health and performance OS: plan, track and understand your training, nutrition, sleep and recovery in one calm daily rhythm.";

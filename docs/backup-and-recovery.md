@@ -12,7 +12,7 @@ Never paste connection strings, keys or passwords into tickets, chat or commits.
 | Accounts (email, password hash) | Supabase Auth (`auth.users`, `auth.identities`) | Supabase backups; a careful separate dump |
 | Progress photos (`photos/{userId}/{photoId}.jpg`) | Storage bucket `progress-photos` (private) | Not in database backups; download separately |
 | Code, migrations, seed data | Git repository | Git remote |
-| Configuration and secrets | Netlify environment variables, Supabase dashboard settings | Your password manager (not this repo) |
+| Configuration and secrets | Vercel and reminder deployment environment variables, Supabase dashboard settings | Your password manager (not this repo) |
 | Unsynced offline entries | Each user's device (IndexedDB) | Nothing; they sync when the device is online |
 
 Important: database backups and `pg_dump` contain the **rows** that point to photos, but not the photo **files**. The Storage objects must be copied on their own.
@@ -104,7 +104,7 @@ pg_restore --data-only --disable-triggers --no-owner --no-privileges \
    `--disable-triggers` needs a superuser-capable role; if it is refused, restore in a scratch database first or load table by table in foreign-key order. Skip `_prisma_migrations` if it conflicts (migrate deploy already recorded the migrations).
 6. **If you restored without app-default rows**, run `pnpm db:seed` (idempotent upserts by slug).
 7. **Re-upload photos:** `supabase storage cp -r ./photos-backup ss:///progress-photos/photos --experimental` (or upload through the dashboard), keeping paths identical.
-8. **Update Netlify environment variables** to the new project (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `DATABASE_URL`, `DIRECT_URL`) and trigger a new deploy (public values are inlined at build time).
+8. **Deploy against the restored project.** Update `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `DATABASE_URL` and `DIRECT_URL` in Vercel and the reminder deployment, then redeploy both. Existing sessions will need a fresh sign-in. During a planned move, verify the restored project before changing production and take a final copy during a brief write pause to pick up anything written since the first backup.
 9. **Push notifications:** push subscriptions are in the database and still work if the VAPID keys are unchanged. Otherwise users must turn notifications on again.
 10. **Verify:** sign in, check Today, a past day's logs, a progress photo, Me > Sync (no stuck queue), and `pnpm user:list` against the new project.
 11. **Tell users** that anything logged offline but not synced before the incident will sync from their device once they open the app (the server ignores duplicates by operation id).
