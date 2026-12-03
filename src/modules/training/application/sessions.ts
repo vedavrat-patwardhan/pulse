@@ -232,10 +232,26 @@ async function syncActivity(ctx: Ctx, sessionId: string, fn: (a: LinkedActivity)
 
 type ResolvedTemplate = { id: string; prescription: Json | null; weekNumber: number | null; planId: string | null };
 
+// Morning breathing and mobility are part of the daily routine. Pausing or replacing a lifting
+// programme should not remove the guide for these independent activities.
+async function independentGuide(ctx: Ctx, kind: string): Promise<ResolvedTemplate | null> {
+  if (kind !== "breathwork" && kind !== "mobility") return null;
+  const guides = await db.sessionTemplate.findMany({
+    where: {
+      userId: ctx.userId, kind, deletedAt: null,
+      plan: { userId: ctx.userId, deletedAt: null, status: { in: ["paused", "archived", "completed"] } },
+    },
+    orderBy: { createdAt: "desc" }, take: 20,
+    select: { id: true, prescription: true },
+  });
+  const guide = guides.find((item) => Array.isArray(parseJson(item.prescription)?.steps));
+  return guide ? { id: guide.id, prescription: parseJson(guide.prescription), weekNumber: null, planId: null } : null;
+}
+
 /** Template + that week's prescription for a kind on a date: scheduled first, then any plan template of that kind. */
 export async function resolveTemplateFor(ctx: Ctx, localDate: string, kind: string, planRequest = getPlanForDate(ctx, localDate)): Promise<ResolvedTemplate | null> {
   const plan = await planRequest;
-  if (!plan) return null;
+  if (!plan) return independentGuide(ctx, kind);
   const weekNumber = weekNumberOn(fromDbDate(plan.startDate), localDate, plan.weeks);
   const dow = toDbDate(localDate).getUTCDay();
   const week = weekNumber
@@ -251,7 +267,7 @@ export async function resolveTemplateFor(ctx: Ctx, localDate: string, kind: stri
   }
   if (kind === "gym") return null;
   const t = await db.sessionTemplate.findFirst({ where: { userId: ctx.userId, planId: plan.id, kind: kind as never, deletedAt: null }, orderBy: { createdAt: "asc" } });
-  return t && !readFlow(t.prescription) ? { id: t.id, prescription: parseJson(t.prescription), weekNumber, planId: plan.id } : null;
+  return t && !readFlow(t.prescription) ? { id: t.id, prescription: parseJson(t.prescription), weekNumber, planId: plan.id } : independentGuide(ctx, kind);
 }
 
 async function createSession(ctx: Ctx, input: ReturnType<typeof startSessionSchema.parse>, resolved: ResolvedTemplate | null): Promise<{ id: string; created: boolean }> {
@@ -265,7 +281,7 @@ async function createSession(ctx: Ctx, input: ReturnType<typeof startSessionSche
   if (input.sessionTemplateId && !template) throw new NotFoundError("SessionTemplate");
   if (template && template.kind !== input.kind) throw new InvalidInputError("That template is for a different kind of session.");
 
-  const trainingPlanId = resolved?.planId ?? template?.planId;
+  const trainingPlanId = resolved ? resolved.planId : template?.planId;
   const plan = trainingPlanId
     ? await db.trainingPlan.findFirst({ where: { id: trainingPlanId, userId: ctx.userId, deletedAt: null } })
     : template ? null : await getPlanForDate(ctx, input.localDate);
