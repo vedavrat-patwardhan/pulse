@@ -1,5 +1,6 @@
 "use client";
 
+import { RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { z } from "zod";
@@ -22,9 +23,10 @@ const progressSchema = z.object({
   totalMs: z.number().min(0),
   results: z.array(flowResultSchema).max(60),
   extraRestSec: z.number().int().min(0).max(30).default(0),
+  restarts: z.number().int().nonnegative().default(0),
 });
 type Progress = z.output<typeof progressSchema>;
-const initial: Progress = { index: 0, runningSince: null, segmentMs: 0, totalMs: 0, results: [], extraRestSec: 0 };
+const initial: Progress = { index: 0, runningSince: null, segmentMs: 0, totalMs: 0, results: [], extraRestSec: 0, restarts: 0 };
 
 function elapsed(progress: Progress, now: number) {
   return progress.segmentMs + (progress.runningSince == null ? 0 : Math.max(0, now - progress.runningSince));
@@ -46,6 +48,7 @@ function next(progress: Progress, segment: FlowSegment, now: number, count: numb
     segmentMs: 0,
     totalMs: progress.totalMs + spent,
     results: result ? [...progress.results, result] : progress.results,
+    restarts: 0,
   };
 }
 
@@ -73,7 +76,8 @@ export function FlowPlayer({ session, flow }: { session: SessionView; flow: Work
   const rest = segment?.type === "rest";
   const active = progress.runningSince !== null;
   const preparing = readyAt !== null;
-  const started = active || progress.index > 0 || progress.segmentMs > 0;
+  const started = active || progress.index > 0 || progress.segmentMs > 0 || progress.restarts > 0;
+  const canRestart = started && !preparing && !rest && segment?.durationSec != null;
   const rawRemaining = segment?.durationSec == null ? null : segment.durationSec * 1000 - elapsed(progress, time);
   const remaining = rawRemaining == null ? null : Math.max(0, Math.ceil(rawRemaining / 1000));
   useWakeLock((active || preparing) && Boolean(segment));
@@ -84,7 +88,7 @@ export function FlowPlayer({ session, flow }: { session: SessionView; flow: Work
         const cached = progressSchema.safeParse(JSON.parse(sessionStorage.getItem(key) ?? "null"));
         if (cached.success && cached.data.index <= flowSegments(flow, cached.data.extraRestSec).length) {
           const state = cached.data;
-          const unused = state.index === 0 && state.runningSince === null && state.segmentMs === 0 && state.results.length === 0;
+          const unused = state.index === 0 && state.runningSince === null && state.segmentMs === 0 && state.restarts === 0;
           setProgress(unused ? { ...state, extraRestSec: defaultRest } : state);
         } else setProgress({ ...initial, extraRestSec: defaultRest });
       } catch {
@@ -162,6 +166,17 @@ export function FlowPlayer({ session, flow }: { session: SessionView; flow: Work
     setWeight("");
   }
 
+  function restartStep() {
+    const now = Date.now();
+    setTime(now);
+    setProgress((current) => current !== progress ? current : {
+      ...current,
+      runningSince: current.runningSince === null ? null : now,
+      segmentMs: 0,
+      restarts: current.restarts + 1,
+    });
+  }
+
   function clear() {
     try { sessionStorage.removeItem(key); } catch { /* Storage may be unavailable. */ }
   }
@@ -200,7 +215,7 @@ export function FlowPlayer({ session, flow }: { session: SessionView; flow: Work
       <section className={`mx-auto max-w-2xl space-y-5 rounded-2xl border p-5 sm:p-8 ${rest ? "border-primary/35 bg-primary/5" : "border-border bg-card"}`} aria-labelledby="player-heading">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CoachVoice phase={segment ? {
-            key: preparing ? "ready" : String(progress.index), name, startedAt: readyAt ?? startedAt,
+            key: preparing ? "ready" : `${progress.index}:${progress.restarts}`, name, startedAt: readyAt ?? startedAt,
             seconds: preparing ? 5 : segment.durationSec, rest: preparing || rest,
             next: nextWork?.step.name, remainingSets: workCount - workDone, pacing: rest || preparing ? undefined : pacing,
           } : null} active={active || preparing} complete={!segment && loaded} />
@@ -239,6 +254,7 @@ export function FlowPlayer({ session, flow }: { session: SessionView; flow: Work
             )}
             <div className="flex flex-wrap justify-center gap-2">
               <Button size="lg" onClick={toggle} disabled={!loaded}>{preparing ? "Cancel countdown" : active ? "Pause" : started ? "Resume" : "Play"}</Button>
+              {canRestart && <Button variant="outline" size="lg" icon={<RotateCcw aria-hidden className="size-4" />} onClick={restartStep}>Restart step</Button>}
               <Button variant="outline" size="lg" disabled={!started || (reps !== "" && (!Number.isInteger(Number(reps)) || Number(reps) < 0 || Number(reps) > 1000)) || (weight !== "" && (Number(weight) < 0 || Number(weight) > 1000))} onClick={() => advance(rest)}>{rest ? "Skip rest" : "Next"}</Button>
               {!rest && started && <Button variant="ghost" size="lg" onClick={() => advance(true)}>Skip set</Button>}
             </div>

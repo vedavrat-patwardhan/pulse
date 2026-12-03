@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, ChevronLeft, Pause, Play, SkipForward, Square } from "lucide-react";
+import { Check, ChevronLeft, Pause, Play, RotateCcw, SkipForward, Square } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
@@ -22,7 +22,7 @@ import { useTrainAction } from "./use-train-action";
 import { useWakeLock } from "./use-wake-lock";
 
 type StepStatus = "done" | "skipped" | null;
-type GState = { idx: number; endsAt: number | null; remainingMs: number; statuses: StepStatus[]; restSec?: number; resting?: boolean; started?: boolean };
+type GState = { idx: number; endsAt: number | null; remainingMs: number; statuses: StepStatus[]; restSec?: number; resting?: boolean; started?: boolean; restarts?: number };
 
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(Math.max(0, s % 60)).padStart(2, "0")}`;
 
@@ -61,7 +61,9 @@ export function GuidedSession({ session }: { session: SessionView }) {
   const ready = state?.started === false;
   const phaseSeconds = resting ? state?.restSec ?? 15 : step?.durationSec ?? 0;
   const paused = state != null && state.endsAt == null && !finished && !ready;
-  const remainingSec = state && step && (now || state.endsAt == null) ? Math.max(0, Math.ceil(state.endsAt != null ? (state.endsAt - now) / 1000 : state.remainingMs / 1000)) : 0;
+  const remainingSec = state && step ? Math.min(phaseSeconds, Math.max(0, Math.ceil(
+    (state.endsAt != null && now ? state.endsAt - now : state.remainingMs) / 1000,
+  ))) : 0;
 
   const advance = (status: "done" | "skipped") => {
     if (!state) return;
@@ -101,6 +103,18 @@ export function GuidedSession({ session }: { session: SessionView }) {
     const ok = await run(() => (wasPaused ? resumeSessionAction : pauseSessionAction)({ id: session.id, baseVersion: session.version }));
     setBusy(false);
     if (ok) startRefresh(() => router.refresh());
+  };
+
+  const restartStep = () => {
+    if (!state || !step || ready || resting) return;
+    primeAudio();
+    const remainingMs = step.durationSec * 1000;
+    update({
+      ...state,
+      remainingMs,
+      endsAt: paused ? null : Date.now() + remainingMs,
+      restarts: (state.restarts ?? 0) + 1,
+    });
   };
 
   const finish = async () => {
@@ -159,7 +173,7 @@ export function GuidedSession({ session }: { session: SessionView }) {
           </select>
         </label>
         <CoachVoice phase={step && state ? {
-          key: `${state.idx}:${resting ? "rest" : "work"}`, name: step.name, seconds: phaseSeconds, startedAt: stepStartedAt,
+          key: `${state.idx}:${resting ? "rest" : "work"}:${state.restarts ?? 0}`, name: step.name, seconds: phaseSeconds, startedAt: stepStartedAt,
           rest: resting, next: resting ? step.name : undefined, remainingSets: resting ? steps.length - state.idx : undefined,
           pacing: resting ? undefined : step.pacing,
         } : null} active={Boolean(state?.endsAt) && !finishOpen} complete={finished} />
@@ -180,7 +194,7 @@ export function GuidedSession({ session }: { session: SessionView }) {
               <h2 className="font-display text-[30px] leading-tight sm:text-[36px]">{resting ? (phaseSeconds === 5 ? "Get ready" : "Rest") : step.name}</h2>
               {resting && <p className="text-sm text-muted-foreground">Next · {step.name}</p>}
               {!resting && step.notes && <p className="text-[13px] text-muted-foreground">{step.notes}</p>}
-              <p className="mt-4 font-display text-[72px] leading-none tabular-nums sm:text-[96px]">{mmss(remainingSec)}</p>
+              <p role="timer" className="mt-4 font-display text-[72px] leading-none tabular-nums sm:text-[96px]">{mmss(remainingSec)}</p>
               <p className="mt-1 text-[13px] text-muted-foreground">{resting ? "until the next step" : "left in this step"}{paused ? " (paused)" : ""}</p>
 
               {!resting && !ready && step.pacing && (
@@ -195,6 +209,7 @@ export function GuidedSession({ session }: { session: SessionView }) {
                 <Button variant="secondary" className="min-h-12 min-w-28" loading={busy} icon={paused || ready ? <Play aria-hidden className="size-4" /> : <Pause aria-hidden className="size-4" />} onClick={() => void togglePause()}>
                   {ready ? "Play" : paused ? "Resume" : "Pause"}
                 </Button>
+                {!ready && !resting && <Button variant="outline" className="min-h-12" disabled={busy} icon={<RotateCcw aria-hidden className="size-4" />} onClick={restartStep}>Restart step</Button>}
                 {!ready && <Button className="min-h-12" icon={<Check aria-hidden className="size-4" />} onClick={() => advance("done")}>{resting ? "Start now" : "Done"}</Button>}
                 {!ready && !resting && <Button variant="ghost" className="min-h-12" icon={<SkipForward aria-hidden className="size-4" />} onClick={() => advance("skipped")}>Skip</Button>}
               </div>

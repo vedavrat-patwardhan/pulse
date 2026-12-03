@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, Pause, Play, SkipForward, Square } from "lucide-react";
+import { ChevronLeft, Pause, Play, RotateCcw, SkipForward, Square } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
@@ -99,6 +99,15 @@ export function RunSession({ session }: { session: SessionView }) {
     const iv = timeline.intervals[pos.index];
     if (!iv) return;
     const next: Skips = { offsetSec: skips.offsetSec + pos.remainingSec, log: { ...skips.log, [pos.index]: Math.max(0, Math.round(elapsed - iv.startSec)) } };
+    setSkips(next);
+    writeStored(key, next);
+  };
+
+  const restartInterval = () => {
+    if (!pos || pos.done || !timeline) return;
+    const interval = timeline.intervals[pos.index];
+    if (!interval) return;
+    const next: Skips = { ...skips, offsetSec: interval.startSec - wallSec };
     setSkips(next);
     writeStored(key, next);
   };
@@ -221,6 +230,9 @@ export function RunSession({ session }: { session: SessionView }) {
           <Button variant="secondary" className="min-h-12 min-w-32" loading={busy} icon={paused ? <Play aria-hidden className="size-4" /> : <Pause aria-hidden className="size-4" />} onClick={() => void togglePause()}>
             {paused ? "Resume" : "Pause"}
           </Button>
+          {pos && !pos.done && (
+            <Button variant="outline" className="min-h-12" disabled={busy || !now} icon={<RotateCcw aria-hidden className="size-4" />} onClick={restartInterval}>Restart interval</Button>
+          )}
           {timeline && (
             <Button variant="ghost" className="min-h-12" disabled={!pos || pos.done || paused} icon={<SkipForward aria-hidden className="size-4" />} onClick={skipInterval}>Skip interval</Button>
           )}
