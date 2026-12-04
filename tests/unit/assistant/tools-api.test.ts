@@ -7,10 +7,10 @@ describe("tool definitions", () => {
     const { apiTools } = await import("@/modules/assistant/application/tools/api-defs");
     const tools = apiTools();
     expect(tools.map((t) => t.name)).toEqual([
-      "get_today", "get_routines", "update_routine_item", "remove_routine_items", "add_routine_item", "search_foods",
+      "get_today", "get_timeline", "update_timeline", "get_routines", "update_routine_item", "remove_routine_items", "add_routine_item", "search_foods",
       "log_meal", "log_water", "start_vacation", "end_vacation", "list_vacations", "get_summary", "search_exercises", "add_custom_exercise", "save_workout_flow",
     ]);
-    expect(tools.filter((t) => !t.strict).map((t) => t.name)).toEqual(["add_custom_exercise", "save_workout_flow"]);
+    expect(tools.filter((t) => !t.strict).map((t) => t.name)).toEqual(["update_timeline", "add_custom_exercise", "save_workout_flow"]);
     for (const t of tools) {
       expect(t.eager_input_streaming).toBe(true);
       const schema = JSON.stringify(t.input_schema);

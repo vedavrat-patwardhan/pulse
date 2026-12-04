@@ -104,6 +104,25 @@ export const updateActivitySchema = z.object({
 });
 export type UpdateActivityInput = z.input<typeof updateActivitySchema>;
 
+const timelineStart = z.number().int().min(0).max(1439).describe("Local minutes after midnight: 06:00 = 360, 06:30 = 390.");
+const timelineDuration = z.number().int().min(1).max(1440);
+const timelineRef = { id: uuid, baseVersion: baseVersion.optional() };
+const timelineTime = { startMinute: timelineStart, durationMin: timelineDuration.optional() };
+const timelineDetails = { title: z.string().trim().min(1).max(120), category: z.enum(ROUTINE_CATEGORIES) };
+
+export const timelineCompletionSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("complete"), ...timelineRef, ...timelineTime }),
+  z.object({ action: z.literal("log"), ...timelineDetails, ...timelineTime, notes: z.string().trim().max(2000).optional() }),
+]);
+export const timelineEditSchema = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("skip"), ...timelineRef }),
+  z.object({ action: z.literal("move"), ...timelineRef, ...timelineTime }),
+  z.object({ action: z.literal("add"), ...timelineDetails, ...timelineTime, durationMin: timelineDuration }),
+  ...timelineCompletionSchema.options,
+]);
+export type TimelineCompletion = z.infer<typeof timelineCompletionSchema>;
+export type TimelineEdit = z.infer<typeof timelineEditSchema>;
+
 export const deleteActivitySchema = activityRefSchema;
 export type DeleteActivityInput = z.input<typeof deleteActivitySchema>;
 

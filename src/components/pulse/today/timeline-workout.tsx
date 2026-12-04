@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
+import { Button } from "@/components/button";
 import { flowKind } from "@/modules/training/domain/flow";
 import { formatMinute } from "@/lib/time";
 import { CATEGORY_LABEL, type Category } from "../category-meta";
@@ -59,7 +60,9 @@ export function RoutineDetails({ block, exercises }: { block: TimelineBlock; exe
   );
 }
 
-export function WorkoutRow({ workout, minute, date, today, activityId }: { workout: TimelineWorkout; minute: number | null; date: string; today: string; activityId?: string }) {
+export function WorkoutRow({ workout, minute, date, today, activityId, onEdit }: {
+  workout: TimelineWorkout; minute: number | null; date: string; today: string; activityId?: string; onEdit?: () => void;
+}) {
   const { flow, summary, exercises, session } = workout;
   const hasDetails = flow !== null || exercises.length > 0;
   const kind = flowKind.safeParse(workout.kind);
@@ -80,7 +83,12 @@ export function WorkoutRow({ workout, minute, date, today, activityId }: { worko
               {flow ? <FlowSteps flow={flow} /> : <ExerciseList exercises={exercises} />}
             </Details>
           )}
-          {date === today && !session && kind.success && <div className="mt-2"><WorkoutStartButton id={workout.id} kind={kind.data} date={date} activityId={activityId} /></div>}
+          {date === today && !session && (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              {kind.success && <WorkoutStartButton id={workout.id} kind={kind.data} date={date} activityId={activityId} />}
+              {onEdit && <Button size="sm" variant="ghost" className="min-h-11" onClick={onEdit}>Edit activity</Button>}
+            </div>
+          )}
           {date === today && session?.status === "in_progress" && (
             <Link className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-primary" href={sessionHref(workout.kind, session.id)}>Resume workout</Link>
           )}
@@ -102,9 +110,10 @@ export function UpcomingTimeline({ date, today, activities, workout, routine, va
 }) {
   const slot = workout ? workoutSlot(activities, workout) : undefined;
   const minute = workout ? workoutMinute(activities, workout, slot) : null;
-  const rows = sortActivities(activities).filter((block) => block.id !== slot);
+  const skipped = activities.some((block) => block.id === slot && block.status === "skipped");
+  const rows = sortActivities(activities).filter((block) => skipped || block.id !== slot);
   const position = minute === null ? -1 : rows.findIndex((block) => block.plannedStartMinute >= minute);
-  const workoutRow = workout && <WorkoutRow key="workout" workout={workout} minute={minute} date={date} today={today} />;
+  const workoutRow = workout && !skipped && <WorkoutRow key="workout" workout={workout} minute={minute} date={date} today={today} />;
   return (
     <section aria-label="Timeline">
       <h2 className="mb-3 text-[12px] font-medium tracking-wide text-muted-foreground uppercase">Timeline</h2>

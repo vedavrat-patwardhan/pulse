@@ -34,6 +34,12 @@ export const undoOpSchema = z.discriminatedUnion("op", [
       )
       .min(1),
   }),
+  z.object({
+    op: z.literal("revert_timeline"),
+    rows: z.array(rowRef.extend({
+      before: z.object({ plannedStartMinute: minute, plannedEndMinute: minute, rescheduledCount: z.number().int().min(0) }),
+    })).min(1),
+  }),
   /** Puts an ended vacation back (and restores its end date). */
   z.object({ op: z.literal("restore_vacation"), id, version, endDate: z.string() }),
 ]);

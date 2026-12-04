@@ -65,11 +65,13 @@ function Receipts({ items, onUndo }: { items: Extract<ChatItem, { kind: "receipt
 }
 
 /** The chat itself: transcript, composer and notices. Shared by the floating sheet and the /tempo page. */
-export function TempoPanel({ active = true, voiceEnabled = active, className = "" }: { active?: boolean; voiceEnabled?: boolean; className?: string }) {
+export function TempoPanel({ active = true, voiceEnabled = active, className = "", initialDraft = "" }: {
+  active?: boolean; voiceEnabled?: boolean; className?: string; initialDraft?: string;
+}) {
   const chat = useTempoChat(active);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const busy = chat.status === "submitted" || chat.status === "streaming";
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft);
   const [dayLog, setDayLog] = useState<{ open: boolean; text: string; auto: boolean; key: number }>();
   const [history, setHistory] = useState(false);
   const blocked = chat.notice?.kind === "unconfigured" || chat.notice?.kind === "rate-limit";

@@ -91,6 +91,24 @@ export type TransitionEvent = {
 
 export type TransitionResult = { patch: ActivityPatch; event: TransitionEvent };
 
+/** A completed event reported after the fact. An unknown end stays unknown. */
+export function recordedCompletion(start: Date, end: Date | null, now: Date) {
+  if (start > now || (end && (end < start || end > now || end.getTime() - start.getTime() > 86_400_000))) {
+    throw new InvalidInputError("Choose valid times that have already passed.");
+  }
+  return {
+    patch: {
+      status: "completed",
+      actualStartAt: start,
+      actualEndAt: end,
+      actualDurationMin: end ? durationMinutes(start, end, 0) : null,
+      pausedMs: 0,
+      durationOverridden: false,
+    },
+    event: { type: "completed", at: end ?? start, payload: { mode: "logged" } },
+  } satisfies TransitionResult;
+}
+
 export type TransitionOptions = {
   now: Date;
   /** When the current pause began (from the latest `paused` event's payload). Needed to account paused time. */

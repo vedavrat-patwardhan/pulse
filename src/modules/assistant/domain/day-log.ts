@@ -58,5 +58,7 @@ export function asksToLogDay(message: string) {
   const diary = /\b(?:update|log|record|add to|backfill)\b.{0,45}\b(?:timeline|my (?:day|morning|workout)|today[’']?s (?:day|activities|workout))\b/i.test(message);
   const programmeChange = /\b(?:remove|pause|stop|suspend|take.{0,20}off)\b[\s\S]{0,115}\b(?:programme|program|training plan|workout plan|\d{1,2}[ -]weeks?)\b/i.test(message);
   const multipleEvents = /\b(?:then|afterwards|followed by|also|and (?:I )?(?:drank|drunk|ate|walked|did))\b/i.test(message) && /\b(?:water|walk(?:ed|ing)?|lunch|breakfast|dinner|workout|gym|yoga)\b/i.test(message);
-  return programmeChange || (completed && (diary || (workoutReport && (multipleEvents || message.length >= 75))));
+  const adjustToday = /\bskip(?:ped|ping)?\s+(?:all|the|my|today|morning)\b|\b(?:move|reschedule)\s+(?:my|the|today)\b/i.test(message);
+  const detailedDiary = diary && message.length >= 180;
+  return programmeChange || (!adjustToday && completed && (detailedDiary || (workoutReport && (multipleEvents || message.length >= 75))));
 }

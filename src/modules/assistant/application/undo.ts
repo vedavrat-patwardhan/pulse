@@ -90,6 +90,20 @@ async function applyOp(tx: Tx, userId: string, op: UndoOp, actionId: string, now
       await auditBatch(tx, { userId, entity: "planned_activity", ids: op.rows.map((r) => r.id), action: "update", actionId });
       return;
     }
+    case "revert_timeline": {
+      for (const row of op.rows) {
+        const res = await tx.plannedActivity.updateMany({
+          where: { id: row.id, userId, version: row.version, deletedAt: null },
+          data: {
+            ...row.before, status: "upcoming", actualStartAt: null, actualEndAt: null,
+            actualDurationMin: null, pausedMs: 0, durationOverridden: false, version: { increment: 1 },
+          },
+        });
+        if (res.count !== 1) throw new UndoRefusedError(CHANGED);
+      }
+      await auditBatch(tx, { userId, entity: "planned_activity", ids: op.rows.map((row) => row.id), action: "update", actionId });
+      return;
+    }
     case "restore_vacation": {
       const row = await tx.vacation.findFirst({ where: { id: op.id, userId }, select: { startDate: true } });
       if (!row) throw new UndoRefusedError(CHANGED);

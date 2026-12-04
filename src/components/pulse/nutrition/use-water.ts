@@ -4,6 +4,7 @@ import { useCallback, useMemo, useOptimistic, useTransition } from "react";
 import { uuidv7 } from "uuidv7";
 import { logWaterAction, undoWaterAction } from "@/app/(app)/nutrition/actions";
 import { toast } from "@/components/toast-stack";
+import { todayIn } from "@/lib/time";
 import type { WaterLogView } from "@/modules/nutrition/types";
 import { usePendingOps } from "@/offline/hooks";
 import { mutate } from "@/offline/mutate";
@@ -14,13 +15,14 @@ type Event = { type: "add"; log: WaterLogView } | { type: "remove"; id: string }
 const isWaterOp = (op: QueuedOp) => op.name === "water.log" || op.name === "water.undo";
 
 /** Server logs plus changes saved on this device but not synced yet, so offline taps stay visible. */
-function withPending(server: WaterLogView[], pending: QueuedOp[]): WaterLogView[] {
+function withPending(server: WaterLogView[], pending: QueuedOp[], date: string | undefined, tz: string | undefined): WaterLogView[] {
   let list = server;
   for (const op of pending) {
     const id = String(op.payload.id);
     if (op.name === "water.log") {
       if (!list.some((l) => l.id === id)) {
         const at = typeof op.payload.at === "string" ? op.payload.at : new Date(op.createdAt).toISOString();
+        if (date && tz && todayIn(tz, new Date(at)) !== date) continue;
         list = [...list, { id, amountMl: Number(op.payload.amountMl), loggedAt: at }];
       }
     } else list = list.filter((l) => l.id !== id);
@@ -32,21 +34,20 @@ function withPending(server: WaterLogView[], pending: QueuedOp[]): WaterLogView[
  * Optimistic water log list. `log(ml)` appends instantly and rejects (after toasting) if the server
  * refuses; `undo(id)` removes. The optimistic layer drops once the revalidated props arrive.
  */
-export function useWater(serverLogs: WaterLogView[]) {
+export function useWater(serverLogs: WaterLogView[], date?: string, tz?: string) {
   const [, startTransition] = useTransition();
   const pendingOps = usePendingOps(isWaterOp);
-  const base = useMemo(() => withPending(serverLogs, pendingOps), [serverLogs, pendingOps]);
+  const base = useMemo(() => withPending(serverLogs, pendingOps, date, tz), [serverLogs, pendingOps, date, tz]);
   const [logs, apply] = useOptimistic(base, (list, e: Event) =>
     e.type === "add" ? [...list, e.log] : list.filter((l) => l.id !== e.id),
   );
   const totalMl = logs.reduce((n, l) => n + l.amountMl, 0);
 
   const log = useCallback(
-    (amountMl: number) =>
+    (amountMl: number, at = new Date().toISOString()) =>
       new Promise<void>((resolve, reject) => {
         const id = uuidv7();
         startTransition(async () => {
-          const at = new Date().toISOString();
           apply({ type: "add", log: { id, amountMl, loggedAt: at } });
           try {
             const res = await mutate(

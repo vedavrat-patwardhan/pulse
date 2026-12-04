@@ -1,10 +1,11 @@
 import { z } from "zod";
 import type { Ctx } from "@/lib/context";
 import { db } from "@/lib/db";
-import { InvalidInputError, NotFoundError } from "@/lib/errors";
-import { durationMinutes, instantToLocalMinute, todayIn } from "@/lib/time";
+import { NotFoundError } from "@/lib/errors";
+import { instantToLocalMinute, todayIn } from "@/lib/time";
 import { ROUTINE_CATEGORIES } from "@/modules/routine/domain/categories";
 import { eventData } from "./activities";
+import { recordedCompletion } from "../domain/status";
 import { ensurePlan } from "./plan";
 
 const instant = z.iso.datetime({ offset: true });
@@ -29,12 +30,7 @@ export async function recordCompletedActivity(
   const input = completedLogSchema.parse(raw);
   const startedAt = new Date(input.startedAt);
   const endedAt = input.endedAt === null ? null : new Date(input.endedAt);
-  if (startedAt > now || (endedAt && (endedAt < startedAt || endedAt > now))) {
-    throw new InvalidInputError("Choose a time that has already passed.");
-  }
-  if (endedAt && endedAt.getTime() - startedAt.getTime() > 86_400_000) {
-    throw new InvalidInputError("An activity can cover at most 24 hours.");
-  }
+  const { patch, event } = recordedCompletion(startedAt, endedAt, now);
   const date = todayIn(ctx.tz, startedAt);
   const startMinute = instantToLocalMinute(startedAt, date, ctx.tz);
   const endMinute = endedAt ? instantToLocalMinute(endedAt, date, ctx.tz) : startMinute;
@@ -49,10 +45,9 @@ export async function recordCompletedActivity(
     const created = await tx.plannedActivity.createMany({
       data: [{
         id: input.id, userId: ctx.userId, dailyPlanId: plan.id, title: input.title,
-        category: input.category, status: "completed", notes: input.notes || null,
+        category: input.category, notes: input.notes || null,
         plannedStartMinute: startMinute, plannedEndMinute: Math.max(startMinute + 1, endMinute),
-        actualStartAt: startedAt, actualEndAt: endedAt,
-        actualDurationMin: endedAt ? durationMinutes(startedAt, endedAt, 0) : null,
+        ...patch,
         ...links,
       }],
       skipDuplicates: true,
@@ -66,7 +61,7 @@ export async function recordCompletedActivity(
       return replay;
     }
     await tx.activityEvent.create({
-      data: eventData(ctx.userId, input.id, { type: "completed", at: endedAt ?? startedAt, payload: { mode: "logged" } }),
+      data: eventData(ctx.userId, input.id, event),
     });
     return { id: input.id };
   });

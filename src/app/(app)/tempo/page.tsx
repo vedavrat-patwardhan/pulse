@@ -5,15 +5,20 @@ import { Suspense } from "react";
 import { TempoAvatar } from "@/components/pulse/tempo/tempo-avatar";
 import { TempoPanel } from "@/components/pulse/tempo/tempo-panel";
 import { getAppCtx } from "@/lib/get-ctx";
+import { isLocalDate } from "@/lib/local-date";
 
 export const metadata: Metadata = { title: "Tempo", robots: { index: false, follow: false } };
 
-async function Gate() {
-  await getAppCtx(); // pages inside (app) enforce onboarding themselves
-  return <TempoPanel className="h-[calc(var(--tempo-vvh,100dvh)-7.5rem)] min-h-[16rem] md:h-[calc(100dvh-9rem)]" />;
+type Params = Promise<{ date?: string | string[] }>;
+
+async function Gate({ searchParams }: { searchParams: Params }) {
+  const [, { date }] = await Promise.all([getAppCtx(), searchParams]);
+  const day = typeof date === "string" && isLocalDate(date) ? date : undefined;
+  return <TempoPanel key={day} initialDraft={day ? `Update my timeline for ${day}: ` : undefined}
+    className="h-[calc(var(--tempo-vvh,100dvh)-7.5rem)] min-h-[16rem] md:h-[calc(100dvh-9rem)]" />;
 }
 
-export default function TempoPage() {
+export default function TempoPage({ searchParams }: { searchParams: Params }) {
   return (
     <div className="mx-auto max-w-2xl py-2 md:py-6">
       <header className="mb-2 flex items-center gap-2 md:mb-4 md:gap-3">
@@ -27,7 +32,7 @@ export default function TempoPage() {
         </div>
       </header>
       <Suspense>
-        <Gate />
+        <Gate searchParams={searchParams} />
       </Suspense>
     </div>
   );

@@ -1,6 +1,12 @@
 "use server";
 
+import { db } from "@/lib/db";
+import { localDateSchema } from "@/lib/local-date";
+import { plannedToInstant } from "@/lib/time";
 import { runAction } from "@/lib/run-action";
+import { recordCompletedActivity } from "@/modules/day/application/completed-log";
+import { editDayTimeline } from "@/modules/day/application/timeline-edits";
+import { timelineCompletionSchema, type TimelineCompletion } from "@/modules/day/schemas";
 import {
   addActivity,
   applyShift,
@@ -33,6 +39,23 @@ import {
 } from "@/modules/day";
 
 const PATHS = ["/today", "/plan"] as const;
+
+export async function recordTimelineCompletionAction(date: string, edit: TimelineCompletion, entryId: string) {
+  return runAction(PATHS, async (ctx) => {
+    const day = localDateSchema.parse(date);
+    const input = timelineCompletionSchema.parse(edit);
+    if (input.action === "log") {
+      const start = plannedToInstant(day, input.startMinute, ctx.tz);
+      const end = input.durationMin === undefined ? null : plannedToInstant(day, input.startMinute + input.durationMin, ctx.tz);
+      await recordCompletedActivity(ctx, {
+        id: entryId, title: input.title, category: input.category, notes: input.notes,
+        startedAt: start.toISOString(), endedAt: end?.toISOString() ?? null,
+      });
+      return;
+    }
+    await db.$transaction((tx) => editDayTimeline(tx, ctx, day, [input], new Date()));
+  });
+}
 
 export async function startActivityAction(input: TransitionRefInput) {
   return runAction(PATHS, (ctx) => startActivity(ctx, input));

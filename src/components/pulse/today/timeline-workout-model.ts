@@ -8,6 +8,7 @@ export type TimelineBlock = {
   status: string;
   plannedStartMinute: number;
   plannedEndMinute: number;
+  rescheduledCount?: number;
   description?: string | null;
 };
 
@@ -41,17 +42,20 @@ export const isDefaultWorkoutBlock = (block: TimelineBlock) => block.status === 
 
 /** Display the programme in the routine's main workout slot, unless a custom time moves it. */
 export function workoutSlot(activities: TimelineBlock[], workout: TimelineWorkout) {
-  const upcoming = activities.filter((block) => block.status === "upcoming");
-  const exact = upcoming.find((block) => block.category === workout.kind &&
+  const candidates = activities.filter((block) => block.status === "upcoming" || block.status === "skipped");
+  const exact = candidates.find((block) => block.category === workout.kind &&
     (workout.startMinute === null ? block.title === workout.title : block.plannedStartMinute === workout.startMinute));
-  const defaultSlot = upcoming.find((block) => DEFAULT_MAIN.has(block.title));
-  const sameKind = upcoming.filter((block) => block.category === workout.kind);
+  const defaultSlot = candidates.find((block) => DEFAULT_MAIN.has(block.title));
+  const sameKind = candidates.filter((block) => block.category === workout.kind);
+  const moved = sameKind.length === 1 && (sameKind[0]?.rescheduledCount ?? 0) > 0 ? sameKind[0] : undefined;
   const onlyTrainingBlock = (workout.kind === "gym" || workout.kind === "run") && workout.startMinute === null && sameKind.length === 1
     ? sameKind[0]
     : undefined;
-  return (exact ?? onlyTrainingBlock ?? defaultSlot)?.id;
+  return (exact ?? moved ?? onlyTrainingBlock ?? defaultSlot)?.id;
 }
 
 export function workoutMinute(activities: TimelineBlock[], workout: TimelineWorkout, slot: string | undefined) {
-  return workout.startMinute ?? activities.find((block) => block.id === slot)?.plannedStartMinute ?? null;
+  const block = activities.find((item) => item.id === slot);
+  if (block?.category === workout.kind && (block.rescheduledCount ?? 0) > 0) return block.plannedStartMinute;
+  return workout.startMinute ?? block?.plannedStartMinute ?? null;
 }

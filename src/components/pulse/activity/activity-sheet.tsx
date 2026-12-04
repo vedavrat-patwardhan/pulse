@@ -200,7 +200,8 @@ function ActualRow({ a, date, tz, ops }: { a: ActivityView; date: string; tz: st
         </div>
       ) : a.actualStartAt ? (
         <p className="text-[15px] tabular-nums">
-          {formatClock(a.actualStartAt, tz)} – {a.actualEndAt ? formatClock(a.actualEndAt, tz) : "now"}
+          {formatClock(a.actualStartAt, tz)}
+          {a.actualEndAt ? ` – ${formatClock(a.actualEndAt, tz)}` : completed ? "" : " – now"}
           {a.actualDurationMin !== null && <span className="text-muted-foreground"> ({durationLabel(a.actualDurationMin)})</span>}
           {delta !== null && <span className="ml-2 text-[12.5px] text-muted-foreground">{deltaLabel(delta)} vs plan</span>}
         </p>

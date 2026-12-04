@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { localDateSchema } from "@/lib/local-date";
 import { ROUTINE_CATEGORIES } from "@/modules/routine/domain/categories";
+import { timelineEditSchema } from "@/modules/day/schemas";
 
 // Input schemas of Tempo's tools. They are converted to JSON Schema for the API (strict: true) and also
 // used to validate every tool call on our side. No tool takes a user id: the verified ctx is the only identity.
@@ -13,6 +14,11 @@ const hhmm = z
 const date = localDateSchema.describe('Local date "YYYY-MM-DD"');
 
 export const getTodayInput = z.object({});
+export const getTimelineInput = z.object({ date });
+export const updateTimelineInput = z.object({
+  date: date.optional(),
+  changes: z.array(timelineEditSchema).min(1).max(30).describe("One change per item. Use complete for an existing item, log for an unplanned completed activity, move to keep an item at a new time, add to plan a new item, or skip an upcoming item."),
+});
 export const getRoutinesInput = z.object({});
 
 export const updateRoutineItemInput = z.object({

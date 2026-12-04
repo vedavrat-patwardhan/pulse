@@ -18,7 +18,7 @@ export async function planLines(ctx: Ctx, today: string): Promise<string[]> {
     const day = await getDay(ctx, today);
     return day.activities
       .filter((a) => a.category !== "work")
-      .map((a) => `${formatMinute(a.plannedStartMinute)} ${a.title} [${STATUS_LABEL[a.status] ?? a.status}]`);
+      .map((a) => `${formatMinute(a.plannedStartMinute)} ${a.title} [${a.category}, ${STATUS_LABEL[a.status] ?? a.status}] ${a.id}`);
   } catch {
     return [];
   }

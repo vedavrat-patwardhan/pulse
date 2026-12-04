@@ -53,7 +53,7 @@ export function buildContextText(c: ContextInput): string {
     `Today is ${c.weekday} ${c.today}. The user's local time is ${c.localTime} (${c.tz}).`,
   ];
   if (c.planLines && c.planLines.length > 0) {
-    lines.push("Today's plan right now (start, title, status):", ...c.planLines.slice(0, MAX_PLAN_LINES).map((l) => `- ${l}`));
+    lines.push("Today's timeline (planned start, title, category, status, day activity ID):", ...c.planLines.slice(0, MAX_PLAN_LINES).map((l) => `- ${l}`));
   }
   if (c.routineLines && c.routineLines.length > 0) {
     lines.push("Routines right now (template, then HH:MM title [category] item id; call get_routines for durations and recurrence):", ...c.routineLines.slice(0, MAX_ROUTINE_LINES));

@@ -62,13 +62,13 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
   const nowMinute = now ? instantToLocalMinute(now, date, tz) : serverNow;
 
   const [selected, setSelected] = useState<{ id: string | null; open: boolean }>({ id: null, open: false });
-  const [adding, setAdding] = useState(false);
+  const [editor, setEditor] = useState({ open: false, plannedOnly: false });
   const [sleepOpen, setSleepOpen] = useState(false);
   const [stepsOpen, setStepsOpen] = useState(false);
   const [painOpen, setPainOpen] = useState(false);
   // The check-in sheet may be tied to a planned check-in activity, which completes when the sheet saves.
   const [checkIn, setCheckIn] = useState<{ open: boolean; activityId: string | null }>({ open: false, activityId: null });
-  const water = useWater(extras.nutrition.ok ? extras.nutrition.data.waterLogs : NO_LOGS);
+  const water = useWater(extras.nutrition.ok ? extras.nutrition.data.waterLogs : NO_LOGS, date, tz);
   const [shift, setShift] = useState({ open: false, key: 0 });
   // The list is captured when Review is pressed, so the sheet does not empty out while it closes after applying.
   const [catchUp, setCatchUp] = useState<{ open: boolean; items: ActivityView[] }>({ open: false, items: [] });
@@ -126,14 +126,17 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
   const selectedActivity = activities.find((a) => a.id === selected.id) ?? null;
   const openShift = () => setShift((s) => ({ open: true, key: s.key + 1 }));
   const openCatchUp = () => setCatchUp({ open: true, items: overdue });
+  const updateTimeline = () => setEditor({ open: true, plannedOnly: false });
 
   const toolbar = (
     <>
-      <AddActivitySheet open={adding} onOpenChange={setAdding} date={date} nowMinute={nowMinute} ops={ops} />
+      <AddActivitySheet open={editor.open} onOpenChange={(open) => setEditor((value) => ({ ...value, open }))}
+        plannedOnly={editor.plannedOnly} date={date} today={today} tz={tz} nowMinute={nowMinute}
+        activities={sorted} logWater={water.log} ops={ops} />
     </>
   );
 
-  if (activities.length === 0 && !onVacation && !workout && history.length === 0) {
+  if (activities.length === 0 && !onVacation && !workout && history.length === 0 && water.logs.length === 0) {
     return (
       <>
         <OfflineBanner />
@@ -149,7 +152,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
               Open Plan
             </Link>
           }
-          secondaryAction={{ label: "Add activity", onAction: () => setAdding(true) }}
+          secondaryAction={{ label: "Update timeline", onAction: updateTimeline }}
           className="mt-8"
         />
         {toolbar}
@@ -216,7 +219,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
             water={water}
             meal={mealTypeForMinute(nowMinute)}
             checkInDone={checkInData.ok && checkInData.data !== null}
-            onAdd={() => setAdding(true)}
+            onAdd={() => setEditor({ open: true, plannedOnly: true })}
             onCheckIn={() => openCheckIn(pendingCheckIn?.id ?? null)}
             onSleep={() => setSleepOpen(true)}
             onSteps={() => setStepsOpen(true)}
@@ -242,20 +245,23 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
           />
         </aside>
 
-        {(activities.length > 0 || !onVacation || history.length > 0) && (
+        {(activities.length > 0 || !onVacation || history.length > 0 || water.logs.length > 0) && (
           <section aria-label="Timeline" className="lg:col-start-1">
-            <div className="mb-2 flex items-center justify-between">
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-x-2">
               <h2 className="text-[12px] font-medium tracking-wide text-muted-foreground uppercase">Timeline</h2>
-              {isToday && summary.pending > 0 && (
-                <Button variant="ghost" className="-mr-3 min-h-11" onClick={openShift}>
-                  Adjust
-                </Button>
-              )}
+              <div className="flex items-center gap-1">
+                {isToday && summary.pending > 0 && (
+                  <Button variant="ghost" className="min-h-11" onClick={openShift}>Adjust</Button>
+                )}
+                <Button variant="outline" className="min-h-11" onClick={updateTimeline}>Update timeline</Button>
+              </div>
             </div>
-            <Timeline activities={activities} date={date} today={today} tz={tz} ops={ops} onOpen={open} meals={meals} workout={workout} routine={routine} history={history} />
-            {date <= today && (
-              <Link className="mt-2 inline-flex min-h-11 items-center text-sm font-medium text-primary hover:underline" href={`/train/coach?date=${date}#log`}>Log workout or water</Link>
-            )}
+            <Timeline activities={activities} date={date} today={today} tz={tz} ops={ops} onOpen={open}
+              meals={meals} waterLogs={water.logs} workout={workout} routine={routine} history={history} />
+            <div className="mt-2 flex flex-wrap gap-x-4 text-sm font-medium text-primary">
+              <Link className="inline-flex min-h-11 items-center hover:underline" href={`/tempo?date=${date}`}>Update with Tempo</Link>
+              <Link className="inline-flex min-h-11 items-center hover:underline" href={`/train/coach?date=${date}#log`}>Log workout</Link>
+            </div>
           </section>
         )}
       </div>

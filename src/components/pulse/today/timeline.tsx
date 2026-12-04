@@ -6,7 +6,8 @@ import { Fragment, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/badge";
 import { Collapsible } from "@/components/collapsible";
 import { SwipeActions, type SwipeAction } from "@/components/swipe-actions";
-import { formatMinute } from "@/lib/time";
+import { formatMinute, instantToLocalMinute } from "@/lib/time";
+import type { WaterLogView } from "@/modules/nutrition/types";
 import { StatusLabel } from "../activity/status-label";
 import { useChanged } from "../activity/use-changed";
 import type { ActivityOps } from "../activity/use-activity-ops";
@@ -77,25 +78,24 @@ function RowExtras({ activity: a, date, meals }: Pick<RowProps, "activity" | "da
 
 function RowBody({ activity: a, date, tz, onOpen }: Pick<RowProps, "activity" | "date" | "tz" | "onOpen">) {
   const delta = deltaMinutes(a, date, tz);
-  const actual = a.actualStartAt
-    ? `${formatClock(a.actualStartAt, tz)}${a.actualEndAt ? ` → ${formatClock(a.actualEndAt, tz)}` : a.status === "completed" ? "" : " →"}`
-    : null;
+  const start = a.actualStartAt ? formatClock(a.actualStartAt, tz) : formatMinute(a.plannedStartMinute);
+  const duration = a.actualStartAt ? a.actualDurationMin : a.plannedEndMinute - a.plannedStartMinute;
   return (
     <button
       type="button"
       onClick={() => onOpen(a.id)}
       className="flex min-h-11 w-full cursor-pointer items-start gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
     >
-      <span className="w-12 shrink-0 pt-0.5 text-[13px] text-muted-foreground tabular-nums">{formatMinute(a.plannedStartMinute)}</span>
+      <span className="w-12 shrink-0 pt-0.5 text-[13px] text-muted-foreground tabular-nums">{start}</span>
       <span className="min-w-0 flex-1">
         <span className={`block text-[15px] [overflow-wrap:anywhere] transition-colors duration-200 motion-reduce:transition-none sm:truncate ${a.status === "skipped" ? "text-muted-foreground line-through" : "text-foreground"}`}>
           {a.title}
         </span>
         <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-muted-foreground tabular-nums">
           <span>{CATEGORY_LABEL[a.category as Category]}</span>
-          <span>{durationLabel(a.plannedEndMinute - a.plannedStartMinute)}</span>
-          {actual && <span className="text-foreground">{actual}</span>}
-          {delta !== null && <span className="text-foreground">{deltaLabel(delta)}</span>}
+          {duration !== null && <span>{durationLabel(duration)}</span>}
+          {a.actualEndAt && <span>Ended {formatClock(a.actualEndAt, tz)}</span>}
+          {delta !== null && delta !== 0 && <span>Planned {formatMinute(a.plannedStartMinute)} ({deltaLabel(delta)})</span>}
           {a.rescheduledCount > 0 && (
             <Badge size="sm" outline>
               Rescheduled
@@ -204,6 +204,7 @@ export function Timeline({
   ops,
   onOpen,
   meals,
+  waterLogs,
   workout,
   routine,
   history,
@@ -215,11 +216,14 @@ export function Timeline({
   ops: ActivityOps;
   onOpen: (id: string) => void;
   meals: readonly MealSummary[];
+  waterLogs: readonly WaterLogView[];
   workout: TimelineWorkout | null;
   routine: Record<string, TimelineExercise[]>;
   history: Extract<TodayPayload, { kind: "day" }>["history"];
 }) {
-  const { visible, hidden } = useMemo(() => collapseFinished(sortActivities(activities)), [activities]);
+  const { visible, hidden } = useMemo(() => collapseFinished(sortActivities(activities).sort((a, b) =>
+    rowMinute(a, date, tz) - rowMinute(b, date, tz)
+  )), [activities, date, tz]);
   const hiddenNoun = hidden.every((a) => a.status === "completed") ? "completed" : "finished";
 
   // Rows that newly join the collapsed group are kept for one more beat and folded away,
@@ -243,12 +247,51 @@ export function Timeline({
   const slot = workout ? workoutSlot(activities, workout) : undefined;
   const minute = workout ? workoutMinute(activities, workout, slot) : null;
   const linked = workout?.session && activities.some((block) => block.trainingSessionId === workout.session?.id);
-  const planned = workout && !linked && (!workout.session || workout.session.status === "in_progress")
-    ? <WorkoutRow workout={workout} minute={minute} date={date} today={today}
-        activityId={activities.find((block) => block.id === slot && block.category === workout.kind)?.id} />
+  const matched = activities.find((block) => block.id === slot);
+  const sameKind = matched?.category === workout?.kind;
+  const planned = workout && !linked && (workout.session?.status === "in_progress" || (!workout.session && matched?.status !== "skipped"))
+    ? <WorkoutRow key="workout" workout={workout} minute={minute} date={date} today={today}
+        activityId={sameKind ? matched?.id : undefined} onEdit={matched && sameKind ? () => onOpen(matched.id) : undefined} />
     : null;
   const shown = planned && slot ? visible.filter((block) => block.id !== slot) : visible;
-  const position = minute === null ? -1 : shown.findIndex((block) => block.plannedStartMinute >= minute);
+  const linkedWorkouts = new Set(activities.map((block) => block.trainingSessionId).filter(Boolean));
+  const rows = [
+    ...shown.map((block) => ({
+      minute: rowMinute(block, date, tz),
+      content: <Fragment key={block.id}>
+        {item(block)}
+        {block.status === "upcoming" && block.id !== slot && !!routine[block.category]?.length && (
+          <li className="border-b border-border py-1 pr-3 pl-[72px] sm:pl-[76px]">
+            <RoutineDetails block={block} exercises={routine[block.category]} />
+          </li>
+        )}
+      </Fragment>,
+    })),
+    ...waterLogs.map((entry) => ({
+      minute: instantToLocalMinute(new Date(entry.loggedAt), date, tz),
+      content: <li key={`water-${entry.id}`} className="flex gap-3 border-b border-border px-4 py-3">
+        <time dateTime={entry.loggedAt} className="w-12 shrink-0 text-[13px] text-muted-foreground tabular-nums">
+          {formatClock(new Date(entry.loggedAt), tz)}
+        </time>
+        <div><p className="text-[15px]">{entry.amountMl} mL water</p><p className="text-[12.5px] text-muted-foreground">Logged</p></div>
+      </li>,
+    })),
+    ...history.filter((entry) => !linkedWorkouts.has(entry.id)).map((entry) => ({
+      minute: instantToLocalMinute(new Date(entry.startedAt), date, tz),
+      content: <li key={`history-${entry.id}`} className="border-b border-border px-4 py-3">
+        <Link href={`/train/history/${entry.id}`} className="flex gap-3 text-sm hover:underline">
+          <time dateTime={entry.startedAt} className="w-12 shrink-0 text-[13px] text-muted-foreground tabular-nums">
+            {formatClock(new Date(entry.startedAt), tz)}
+          </time>
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <span className="block font-medium">{entry.name ?? KIND_LABEL[entry.kind]}</span>
+            <span className="text-muted-foreground">{formatDuration(entry.durationSec)}</span>
+          </span>
+        </Link>
+      </li>,
+    })),
+    ...(planned ? [{ minute: minute ?? Infinity, content: planned }] : []),
+  ].sort((a, b) => a.minute - b.minute);
 
   return (
     <ul className="border-t border-border">
@@ -262,28 +305,11 @@ export function Timeline({
       {leaving.map((a) => (
         <Leaving key={`leaving-${a.id}`} activity={a} />
       ))}
-      {shown.map((block, index) => (
-        <Fragment key={block.id}>
-          {position === index && planned}
-          {item(block)}
-          {block.status === "upcoming" && block.id !== slot && !!routine[block.category]?.length && (
-            <li className="border-b border-border py-1 pr-3 pl-[72px] sm:pl-[76px]">
-              <RoutineDetails block={block} exercises={routine[block.category]} />
-            </li>
-          )}
-        </Fragment>
-      ))}
-      {position < 0 && planned}
-      {history.map((entry) => (
-        <li key={entry.id} className="border-b border-border px-4 py-3">
-          <Link href={`/train/history/${entry.id}`} className="block text-sm hover:underline">
-            <span className="block font-medium [overflow-wrap:anywhere]">{entry.name ?? KIND_LABEL[entry.kind]}</span>
-            <span className="text-muted-foreground">
-              {formatClock(new Date(entry.startedAt), tz)}{entry.endedAt && `–${formatClock(new Date(entry.endedAt), tz)}`} · {formatDuration(entry.durationSec)}
-            </span>
-          </Link>
-        </li>
-      ))}
+      {rows.map((row) => row.content)}
     </ul>
   );
+}
+
+function rowMinute(activity: ActivityView, date: string, tz: string) {
+  return activity.actualStartAt ? instantToLocalMinute(activity.actualStartAt, date, tz) : activity.plannedStartMinute;
 }

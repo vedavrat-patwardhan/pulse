@@ -4,7 +4,7 @@ import type { BetaTool } from "@anthropic-ai/sdk/resources/beta/messages/message
 import { TOOLS } from "./registry";
 
 // These schemas make Anthropic's combined strict grammar exceed its complexity limit.
-const locallyValidatedTools = new Set(["add_custom_exercise", "save_workout_flow"]);
+const locallyValidatedTools = new Set(["update_timeline", "add_custom_exercise", "save_workout_flow"]);
 
 /**
  * Tool definitions sent to the API. Deterministic (fixed order, derived once) because they are part of the

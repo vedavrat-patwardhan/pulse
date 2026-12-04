@@ -10,5 +10,7 @@ describe("day review routing", () => {
   it("keeps simple hydration and questions in regular chat", () => {
     expect(asksToLogDay("Log 250 mL of water now")).toBe(false);
     expect(asksToLogDay("How many sets of squats should I do?")).toBe(false);
+    expect(asksToLogDay("Update my timeline. I woke at 6 and drank 400 mL. Going to the gym at 6:30, skipping all other morning activities.")).toBe(false);
+    expect(asksToLogDay("Update my timeline for 2026-12-04: I woke at 6")).toBe(false);
   });
 });

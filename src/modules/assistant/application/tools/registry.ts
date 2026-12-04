@@ -12,6 +12,7 @@ import { flowSchema } from "@/modules/training/domain/flow";
 import { createCustomExerciseSchema } from "@/modules/training/schemas";
 import { getSummaries } from "@/modules/analytics";
 import { getDay } from "@/modules/day";
+import { editDayTimeline } from "@/modules/day/application/timeline-edits";
 import { foodsByIds, getNutritionDay, getWaterLogs, logFood, logWater, searchFoods } from "@/modules/nutrition";
 import { macrosFor } from "@/modules/nutrition/domain/nutrition";
 import { getCheckIn } from "@/modules/recovery";
@@ -143,6 +144,64 @@ const getToday = defineTool({
         : null,
     };
     return { result, summary: "Checked today's plan" };
+  },
+});
+
+const getTimeline = defineTool({
+  name: "get_timeline",
+  label: "Reading the timeline",
+  description: "Read one local day's timeline with activity IDs, categories, statuses, planned and actual times, and water entries. Use for day-specific changes when today's activity IDs are not in context or the user names a different date.",
+  schema: S.getTimelineInput,
+  mutating: false,
+  async run({ date }, { ctx }) {
+    const [day, water] = await Promise.all([getDay(ctx, date), getWaterLogs(ctx, date)]);
+    return {
+      result: {
+        date,
+        activities: day.activities.map((row) => ({
+          id: row.id, title: row.title, category: row.category, status: row.status,
+          start: toHHMM(row.plannedStartMinute), end: toHHMM(row.plannedEndMinute),
+          actualStart: clockOf(row.actualStartAt, date, ctx.tz), actualEnd: clockOf(row.actualEndAt, date, ctx.tz),
+        })),
+        water: water.map((entry) => ({ ml: entry.amountMl, time: clockOf(new Date(entry.loggedAt), date, ctx.tz) })),
+      },
+      summary: `Read timeline for ${date}`,
+    };
+  },
+});
+
+const updateTimeline = defineTool({
+  name: "update_timeline",
+  label: "Updating your timeline",
+  description: "Apply all requested edits to activities on one date (today by default). Use real day activity IDs. Record wake-up or other completed events at their actual starts, skip upcoming items the user is skipping, and move a planned activity to its reported new start. Omit duration for an instant or unknown completed duration, or to retain the original planned duration when moving. Going to the gym is a planned activity until the user says it started or finished. Water is logged separately via log_water and is already included in Timeline.",
+  schema: S.updateTimelineInput,
+  mutating: true,
+  async run(input, { ctx, today, conversationId, now }) {
+    const date = input.date ?? today;
+    return db.$transaction(async (tx) => {
+      const changes = await editDayTimeline(tx, ctx, date, input.changes, now);
+      if (!changes.length) return { result: { date, changes: [] }, summary: "Those timeline changes are already saved" };
+      const items = changes.map(({ action, row }) => ({
+        action, title: row.title, status: row.status,
+        time: clockOf(row.actualStartAt, date, ctx.tz) ?? toHHMM(row.plannedStartMinute),
+      }));
+      const summary = items.map(({ action, title, time }) => {
+        if (action === "skip") return `Skipped ${title}`;
+        return `${action === "move" ? "Moved" : action === "add" ? "Planned" : "Recorded"} ${title} at ${time}`;
+      }).join(". ");
+      const undo: UndoOp[] = [];
+      const created = deleteAfterCreate("planned_activity", changes.filter(({ before }) => before === null).map(({ row }) => row));
+      if (created) undo.push(created);
+      const updated = changes.flatMap(({ before, row }) => before ? [{
+        id: row.id, version: row.version,
+        before: {
+          plannedStartMinute: before.plannedStartMinute, plannedEndMinute: before.plannedEndMinute, rescheduledCount: before.rescheduledCount,
+        },
+      }] : []);
+      if (updated.length) undo.push({ op: "revert_timeline", rows: updated });
+      const actionId = await recordAction(tx, { userId: ctx.userId, conversationId, tool: "update_timeline", undo: undoPayload(...undo), summary });
+      return { result: { date, changes: items }, summary, actionId };
+    }, { timeout: 20_000, maxWait: 10_000 });
   },
 });
 
@@ -544,6 +603,8 @@ const endVacationTool = defineTool({
 // Keep the order fixed: the tools array is part of the cached prompt prefix.
 export const TOOLS: readonly ToolDef[] = [
   getToday,
+  getTimeline,
+  updateTimeline,
   getRoutines,
   updateRoutineItem,
   removeRoutineItemsTool,

@@ -21,7 +21,7 @@ const WATER = /\b(water|drank|drink|drinking|ml|bottle|litres?|liters?)\b/i;
 const EAT_VERB = /\b(ate|had|eaten|eating)\b/i;
 const FOOD = /\b(breakfast|lunch|dinner|snack|roti|rotis|chapati|rice|dal|dahl|sabzi|curry|paneer|egg|eggs|idli|dosa|paratha|poha|upma|sandwich|salad|curd|yogurt|milk|banana|apple|oats|chicken|fish|toast|coffee|tea)\b/i;
 // Anything about changing, planning, asking or explaining needs the stronger model.
-const COMPLEX = /\b(routine|routines|schedule|plan|plans|planning|vacation|holiday|trip|travel|change|move|remove|delete|update|rename|reschedule|add|summary|summari[sz]e|why|how|what|when|which|should|compare|week|weekly|month|trend|undo|every|always|weekday|weekend)\b|\?/i;
+const COMPLEX = /\b(routine|routines|schedule|plan|plans|planning|vacation|holiday|trip|travel|change|move|remove|delete|update|rename|reschedule|add|summary|summari[sz]e|why|how|what|when|which|should|compare|week|weekly|month|trend|undo|every|always|weekday|weekend|timeline|woke|skip(?:ped|ping)?|gym|pranayam[a]?|yoga)\b|\?/i;
 const ROUTINE_TOOLS = new Set(["update_routine_item", "remove_routine_items", "add_routine_item", "start_vacation", "end_vacation"]);
 
 export type RouteInput = { message: string; hasImages: boolean; recentToolNames: readonly string[] };
