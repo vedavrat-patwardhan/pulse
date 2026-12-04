@@ -28,6 +28,8 @@ export function describeOp(name: string, payload: P): string {
     case "activity.complete":
     case "activity.completeNow":
       return "Mark an activity as done";
+    case "activity.completeAsPlanned":
+      return "Mark an activity completed at its scheduled time";
     case "activity.skip":
       return "Skip an activity";
     case "activity.reopen":

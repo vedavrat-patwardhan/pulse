@@ -1,5 +1,6 @@
 export {
   completeActivity,
+  completeAsPlanned,
   completeNow,
   correctActivityTimes,
   pauseActivity,

@@ -51,7 +51,8 @@ describe("registry coverage", () => {
     expect([...OP_NAMES].sort()).toEqual(
       [
         "water.log", "water.undo", "food.log", "food.updateQuantity", "food.delete",
-        "activity.start", "activity.pause", "activity.resume", "activity.complete", "activity.completeNow", "activity.skip", "activity.reopen",
+        "activity.start", "activity.pause", "activity.resume", "activity.complete", "activity.completeNow", "activity.completeAsPlanned",
+        "activity.skip", "activity.reopen",
         "set.log", "set.delete", "session.start", "checkIn.save", "pain.log", "metric.add", "measurement.add", "sleep.upsert", "steps.upsert",
       ].sort(),
     );

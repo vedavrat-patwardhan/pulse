@@ -5,6 +5,7 @@ import { useCallback, useMemo, useOptimistic, useTransition } from "react";
 import {
   addActivityTodayAction,
   completeActivityAction,
+  completeAsPlannedAction,
   completeNowAction,
   correctActivityTimesAction,
   deleteActivityTodayAction,
@@ -31,17 +32,22 @@ import {
   type OptimisticEvent,
 } from "../today/activity-model";
 
-const ACTIVITY_OPS = new Set(["activity.start", "activity.pause", "activity.resume", "activity.complete", "activity.completeNow", "activity.skip", "activity.reopen"]);
+const ACTIVITY_OP_NAMES = ["activity.start", "activity.pause", "activity.resume", "activity.complete",
+  "activity.completeNow", "activity.completeAsPlanned", "activity.skip", "activity.reopen"] as const;
+type ActivityOpName = (typeof ACTIVITY_OP_NAMES)[number];
+type QueuedKind = ActivityOpName extends `activity.${infer Kind}` ? Kind : never;
+const ACTIVITY_OPS = new Set<string>(ACTIVITY_OP_NAMES);
 const isActivityOp = (op: QueuedOp) => ACTIVITY_OPS.has(op.name);
 
 /** Replays the state changes saved on this device (not synced yet) over what the server sent. */
-function withPending(list: ActivityView[], pending: QueuedOp[]): ActivityView[] {
+function withPending(list: ActivityView[], pending: QueuedOp[], date: string, tz: string): ActivityView[] {
   return pending.reduce((acc, op) => {
     const id = String(op.payload.id);
     const at = new Date(typeof op.payload.at === "string" ? op.payload.at : op.createdAt);
-    const kind = op.name.slice("activity.".length) as "start" | "pause" | "resume" | "complete" | "completeNow" | "skip" | "reopen";
+    const kind = op.name.slice("activity.".length) as QueuedKind;
     const action: OptimisticAction =
-      kind === "completeNow" ? { kind, durationMin: typeof op.payload.durationMin === "number" ? op.payload.durationMin : undefined } : { kind };
+      kind === "completeNow" ? { kind, durationMin: typeof op.payload.durationMin === "number" ? op.payload.durationMin : undefined }
+        : kind === "completeAsPlanned" ? { kind, date, tz } : { kind };
     return reduceOptimistic(acc, { id, action }, at);
   }, list);
 }
@@ -56,6 +62,7 @@ export type ActivityOps = {
   resume: (a: ActivityView) => Promise<boolean>;
   complete: (a: ActivityView) => Promise<boolean>;
   completeNow: (a: ActivityView, durationMin?: number) => Promise<boolean>;
+  completeAsPlanned: (a: ActivityView) => Promise<boolean>;
   skip: (a: ActivityView) => Promise<boolean>;
   reopen: (a: ActivityView) => Promise<boolean>;
   reschedule: (a: ActivityView, startMinute: number, endMinute: number) => Promise<boolean>;
@@ -71,11 +78,11 @@ export type ActivityOps = {
  * Optimistic activity list plus every mutation the Today screen offers. The optimistic layer is
  * dropped once the transition settles and the revalidated props arrive; a "conflict" refreshes.
  */
-export function useActivityOps(activities: ActivityView[]): { activities: ActivityView[]; ops: ActivityOps } {
+export function useActivityOps(activities: ActivityView[], date: string, tz: string): { activities: ActivityView[]; ops: ActivityOps } {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const pendingOps = usePendingOps(isActivityOp);
-  const withQueued = useMemo(() => withPending(activities, pendingOps), [activities, pendingOps]);
+  const withQueued = useMemo(() => withPending(activities, pendingOps, date, tz), [activities, pendingOps, date, tz]);
   const [optimistic, applyOptimistic] = useOptimistic(withQueued, (list, event: OptimisticEvent) =>
     reduceOptimistic(list, event),
   );
@@ -108,7 +115,7 @@ export function useActivityOps(activities: ActivityView[]): { activities: Activi
     const tref = (a: ActivityView) => ({ ...ref(a), at: new Date().toISOString() });
     // Online: the server action. Offline (or behind queued work): saved on this device, synced later.
     const queued = <I extends { id: string; baseVersion: number }>(
-      name: "activity.start" | "activity.pause" | "activity.resume" | "activity.complete" | "activity.completeNow" | "activity.skip" | "activity.reopen",
+      name: ActivityOpName,
       input: I,
       action: (input: I) => Promise<ActionResult<unknown>>,
     ) => mutate({ name, payload: input, fallback: undefined as unknown }, () => action(input));
@@ -123,6 +130,9 @@ export function useActivityOps(activities: ActivityView[]): { activities: Activi
         run(opt(a, { kind: "completeNow", durationMin }), () =>
           queued("activity.completeNow", { ...tref(a), ...(durationMin !== undefined ? { durationMin } : {}) }, completeNowAction),
         ),
+      completeAsPlanned: (a) => run(opt(a, { kind: "completeAsPlanned", date, tz }), () =>
+        queued("activity.completeAsPlanned", ref(a), completeAsPlannedAction),
+      ),
       skip: (a) => run(opt(a, { kind: "skip" }), () => queued("activity.skip", tref(a), skipActivityAction)),
       reopen: (a) => run(opt(a, { kind: "reopen" }), () => queued("activity.reopen", tref(a), reopenActivityAction)),
       reschedule: (a, startMinute, endMinute) =>
@@ -150,7 +160,7 @@ export function useActivityOps(activities: ActivityView[]): { activities: Activi
             }),
         ),
     };
-  }, [pending, run]);
+  }, [date, pending, run, tz]);
 
   return { activities: optimistic, ops };
 }

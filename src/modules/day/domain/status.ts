@@ -1,5 +1,5 @@
 import { InvalidInputError, InvalidTransitionError } from "@/lib/errors";
-import { durationMinutes } from "@/lib/time";
+import { durationMinutes, plannedToInstant } from "@/lib/time";
 
 // Pure activity state machine (docs/04 screen 4):
 //   upcoming -> in_progress <-> paused -> completed
@@ -91,9 +91,23 @@ export type TransitionEvent = {
 
 export type TransitionResult = { patch: ActivityPatch; event: TransitionEvent };
 
+/** The scheduled window can be recorded once the whole activity is in the past. */
+export function plannedCompletionWindow(
+  activity: Pick<TransitionActivity, "status" | "plannedStartMinute" | "plannedEndMinute">,
+  date: string,
+  tz: string,
+  now: Date,
+) {
+  if (activity.status !== "upcoming") return null;
+  const end = plannedToInstant(date, activity.plannedEndMinute, tz);
+  if (end > now) return null;
+  const start = plannedToInstant(date, activity.plannedStartMinute, tz);
+  return start <= end ? { start, end } : null;
+}
+
 /** A completed event reported after the fact. An unknown end stays unknown. */
-export function recordedCompletion(start: Date, end: Date | null, now: Date) {
-  if (start > now || (end && (end < start || end > now || end.getTime() - start.getTime() > 86_400_000))) {
+export function recordedCompletion(start: Date, end: Date | null, now: Date, mode: "logged" | "planned" = "logged") {
+  if (start > now || (end && (end < start || end > now || (mode === "logged" && end.getTime() - start.getTime() > 86_400_000)))) {
     throw new InvalidInputError("Choose valid times that have already passed.");
   }
   return {
@@ -105,7 +119,7 @@ export function recordedCompletion(start: Date, end: Date | null, now: Date) {
       pausedMs: 0,
       durationOverridden: false,
     },
-    event: { type: "completed", at: end ?? start, payload: { mode: "logged" } },
+    event: { type: "completed", at: end ?? start, payload: { mode } },
   } satisfies TransitionResult;
 }
 

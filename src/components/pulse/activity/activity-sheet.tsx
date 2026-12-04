@@ -12,7 +12,7 @@ import { StepperInput } from "@/components/stepper-input";
 import { TimePicker } from "@/components/time-picker";
 import { formatMinute, instantToLocalMinute, plannedToInstant } from "@/lib/time";
 import { MEAL_LABEL } from "@/modules/nutrition/domain/nutrition";
-import { allowedActions, RESCHEDULABLE_FROM, type TransitionAction } from "@/modules/day/domain/status";
+import { allowedActions, plannedCompletionWindow, RESCHEDULABLE_FROM, type TransitionAction } from "@/modules/day/domain/status";
 import { CATEGORIES, CATEGORY_LABEL, type Category } from "../category-meta";
 import { deltaLabel, deltaMinutes, durationLabel, formatClock, timeToMinute, type ActivityView } from "../today/activity-model";
 import { mealLogHref, mealTypeForActivity, trainingActionLabel } from "../today/today-model";
@@ -216,6 +216,7 @@ function Detail({
   a,
   date,
   tz,
+  now,
   ops,
   onDelete,
   onCheckIn,
@@ -223,6 +224,7 @@ function Detail({
   a: ActivityView;
   date: string;
   tz: string;
+  now: Date;
   ops: ActivityOps;
   onDelete: () => void;
   onCheckIn?: (a: ActivityView) => void;
@@ -279,6 +281,12 @@ function Detail({
 
       <Row label="Actions">
         <div className="flex flex-wrap items-center gap-2">
+          {plannedCompletionWindow(a, date, tz, now) && (
+            <Button variant="secondary" className={BTN} icon={<Check aria-hidden className="size-4" />}
+              onClick={() => void ops.completeAsPlanned(a)} disabled={ops.pending}>
+              Mark completed
+            </Button>
+          )}
           {contextual && isTrainingCategory(a.category) && (
             <StartSessionButton
               activityId={a.id}
@@ -358,6 +366,7 @@ export function ActivitySheet({
   onOpenChange,
   date,
   tz,
+  now,
   ops,
   onCheckIn,
 }: {
@@ -366,6 +375,7 @@ export function ActivitySheet({
   onOpenChange: (open: boolean) => void;
   date: string;
   tz: string;
+  now: Date;
   ops: ActivityOps;
   /** Opens the check-in sheet for a check-in activity (and completes it on save). */
   onCheckIn?: (a: ActivityView) => void;
@@ -382,7 +392,7 @@ export function ActivitySheet({
         width={440}
         title="Activity"
       >
-        {activity && <Detail a={activity} date={date} tz={tz} ops={ops} onDelete={() => setConfirming(true)} onCheckIn={onCheckIn} />}
+        {activity && <Detail a={activity} date={date} tz={tz} now={now} ops={ops} onDelete={() => setConfirming(true)} onCheckIn={onCheckIn} />}
       </Sheet>
       <Dialog
         open={confirming}

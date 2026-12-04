@@ -13,12 +13,15 @@ import {
   type LoadedActivity,
 } from "../infrastructure/day-repository";
 import {
+  plannedCompletionWindow,
+  recordedCompletion,
   reschedule,
   transition,
   type TransitionAction,
   type TransitionResult,
 } from "../domain/status";
 import {
+  activityRefSchema,
   addActivitySchema,
   completeNowSchema,
   correctActivityTimesSchema,
@@ -28,6 +31,7 @@ import {
   transitionRefSchema,
   updateActivitySchema,
   type AddActivityInput,
+  type ActivityRefInput,
   type CompleteNowInput,
   type CorrectActivityTimesInput,
   type DeleteActivityInput,
@@ -143,6 +147,19 @@ export const completeActivity = (ctx: Ctx, input: TransitionRefInput) =>
   perform(ctx, "complete", transitionRefSchema.parse(input));
 export const completeNow = (ctx: Ctx, input: CompleteNowInput) =>
   perform(ctx, "completeNow", completeNowSchema.parse(input));
+
+export async function completeAsPlanned(ctx: Ctx, rawInput: ActivityRefInput) {
+  const input = activityRefSchema.parse(rawInput);
+  return db.$transaction(async (tx) => {
+    const activity = await loadActivity(tx, ctx.userId, input.id, input.baseVersion);
+    if (activity.status !== "upcoming") throw new InvalidTransitionError("mark completed", activity.status);
+    const now = new Date();
+    const times = plannedCompletionWindow(activity, fromDbDate(activity.dailyPlan.localDate), ctx.tz, now);
+    if (!times) throw new InvalidInputError("The activity needs a valid scheduled time that has already passed.");
+    return commitTransition(tx, ctx.userId, activity, recordedCompletion(times.start, times.end, now, "planned"));
+  });
+}
+
 export const skipActivity = (ctx: Ctx, input: SkipActivityInput) =>
   perform(ctx, "skip", skipActivitySchema.parse(input));
 export const reopenActivity = (ctx: Ctx, input: TransitionRefInput) =>

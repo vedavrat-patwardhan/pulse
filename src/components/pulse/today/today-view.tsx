@@ -41,6 +41,7 @@ type Props = {
   activities: ActivityView[];
   /** Server clock, used until the client clock is available. */
   nowMinute: number;
+  serverNow: number;
   weekStart: string;
   weekPct: (number | null)[];
   extras: TodayExtras;
@@ -54,12 +55,13 @@ type Props = {
 
 const NO_LOGS: never[] = [];
 
-export function TodayView({ date, today, tz, activities: initial, nowMinute: serverNow, weekStart, weekPct, extras, vacation, workout, routine, history, onSelectDate }: Props) {
-  const { activities, ops } = useActivityOps(initial);
-  const now = useNow();
+export function TodayView({ date, today, tz, activities: initial, nowMinute: initialMinute, serverNow, weekStart, weekPct, extras, vacation, workout, routine, history, onSelectDate }: Props) {
+  const { activities, ops } = useActivityOps(initial, date, tz);
+  const clientNow = useNow();
+  const now = clientNow ?? new Date(serverNow);
   const isToday = date === today;
   const onVacation = vacation !== null;
-  const nowMinute = now ? instantToLocalMinute(now, date, tz) : serverNow;
+  const nowMinute = clientNow ? instantToLocalMinute(clientNow, date, tz) : initialMinute;
 
   const [selected, setSelected] = useState<{ id: string | null; open: boolean }>({ id: null, open: false });
   const [editor, setEditor] = useState({ open: false, plannedOnly: false });
@@ -256,7 +258,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
                 <Button variant="outline" className="min-h-11" onClick={updateTimeline}>Update timeline</Button>
               </div>
             </div>
-            <Timeline activities={activities} date={date} today={today} tz={tz} ops={ops} onOpen={open}
+            <Timeline activities={activities} date={date} today={today} tz={tz} now={now} ops={ops} onOpen={open}
               meals={meals} waterLogs={water.logs} workout={workout} routine={routine} history={history} />
             <div className="mt-2 flex flex-wrap gap-x-4 text-sm font-medium text-primary">
               <Link className="inline-flex min-h-11 items-center hover:underline" href={`/tempo?date=${date}`}>Update with Tempo</Link>
@@ -272,6 +274,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ser
         onOpenChange={(o) => setSelected((s) => ({ ...s, open: o }))}
         date={date}
         tz={tz}
+        now={now}
         ops={ops}
         onCheckIn={(a) => openCheckIn(a.id)}
       />

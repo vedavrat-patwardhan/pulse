@@ -11,6 +11,7 @@ import {
   addActivity,
   applyShift,
   completeActivity,
+  completeAsPlanned,
   completeNow,
   correctActivityTimes,
   deleteActivity,
@@ -25,6 +26,7 @@ import {
   undoShift,
   updateActivity,
   type AddActivityInput,
+  type ActivityRefInput,
   type ApplyShiftInput,
   type CompleteNowInput,
   type CorrectActivityTimesInput,
@@ -71,6 +73,9 @@ export async function completeActivityAction(input: TransitionRefInput) {
 }
 export async function completeNowAction(input: CompleteNowInput) {
   return runAction(PATHS, (ctx) => completeNow(ctx, input));
+}
+export async function completeAsPlannedAction(input: ActivityRefInput) {
+  return runAction(PATHS, (ctx) => completeAsPlanned(ctx, input));
 }
 export async function skipActivityAction(input: SkipActivityInput) {
   return runAction(PATHS, (ctx) => skipActivity(ctx, input));

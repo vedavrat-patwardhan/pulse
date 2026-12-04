@@ -42,7 +42,8 @@ export const isDefaultWorkoutBlock = (block: TimelineBlock) => block.status === 
 
 /** Display the programme in the routine's main workout slot, unless a custom time moves it. */
 export function workoutSlot(activities: TimelineBlock[], workout: TimelineWorkout) {
-  const candidates = activities.filter((block) => block.status === "upcoming" || block.status === "skipped");
+  const candidates = activities.filter((block) => block.status === "upcoming" || block.status === "skipped" ||
+    (block.status === "completed" && block.category === workout.kind));
   const exact = candidates.find((block) => block.category === workout.kind &&
     (workout.startMinute === null ? block.title === workout.title : block.plannedStartMinute === workout.startMinute));
   const defaultSlot = candidates.find((block) => DEFAULT_MAIN.has(block.title));

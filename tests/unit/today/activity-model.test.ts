@@ -104,6 +104,25 @@ describe("applyOptimistic", () => {
     expect(applyOptimistic(act(), { kind: "completeNow" }, now).actualDurationMin).toBe(60);
     expect(applyOptimistic(act(), { kind: "completeNow", durationMin: 25 }, now).actualDurationMin).toBe(25);
   });
+  it("completes an elapsed activity at its scheduled local time", () => {
+    const a = act({ title: "Cooldown", plannedStartMinute: 445, plannedEndMinute: 465 });
+    const action = { kind: "completeAsPlanned", date: "2026-12-04", tz: "Asia/Kolkata" } as const;
+    const done = applyOptimistic(a, action, new Date("2026-12-04T03:00:00Z")); // 08:30 local
+    expect(done).toMatchObject({
+      status: "completed",
+      actualStartAt: new Date("2026-12-04T01:55:00Z"),
+      actualEndAt: new Date("2026-12-04T02:15:00Z"),
+      actualDurationMin: 20,
+      version: 2,
+    });
+    expect(applyOptimistic(done, action, new Date("2026-12-04T03:00:00Z"))).toBe(done);
+  });
+  it("waits for the scheduled end, including activities that finish the following day", () => {
+    const a = act({ plannedStartMinute: 1430, plannedEndMinute: 1450 });
+    const action = { kind: "completeAsPlanned", date: "2026-12-04", tz: "Asia/Kolkata" } as const;
+    expect(applyOptimistic(a, action, new Date("2026-12-04T18:35:00Z"))).toBe(a);
+    expect(applyOptimistic(a, action, new Date("2026-12-04T18:40:00Z")).actualDurationMin).toBe(20);
+  });
   it("clears actuals on skip and reopen", () => {
     const done = act({ status: "completed", actualStartAt: T0, actualEndAt: at(5) });
     expect(applyOptimistic(done, { kind: "skip" }, now)).toMatchObject({ status: "skipped", actualStartAt: null });

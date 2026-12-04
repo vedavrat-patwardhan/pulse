@@ -1,12 +1,14 @@
 "use client";
 
-import { Clock, RotateCcw, SkipForward } from "lucide-react";
+import { Check, Clock, RotateCcw, SkipForward } from "lucide-react";
 import Link from "next/link";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/badge";
+import { Button } from "@/components/button";
 import { Collapsible } from "@/components/collapsible";
 import { SwipeActions, type SwipeAction } from "@/components/swipe-actions";
 import { formatMinute, instantToLocalMinute } from "@/lib/time";
+import { plannedCompletionWindow } from "@/modules/day/domain/status";
 import type { WaterLogView } from "@/modules/nutrition/types";
 import { StatusLabel } from "../activity/status-label";
 import { useChanged } from "../activity/use-changed";
@@ -34,6 +36,7 @@ type RowProps = {
   activity: ActivityView;
   date: string;
   tz: string;
+  now: Date;
   ops: ActivityOps;
   onOpen: (id: string) => void;
   meals: readonly MealSummary[];
@@ -107,7 +110,17 @@ function RowBody({ activity: a, date, tz, onOpen }: Pick<RowProps, "activity" | 
   );
 }
 
-function Row({ activity: a, date, tz, ops, onOpen, meals }: RowProps) {
+function MarkCompleted({ activity, date, tz, now, ops, className }: Pick<RowProps, "activity" | "date" | "tz" | "now" | "ops"> & { className?: string }) {
+  if (!plannedCompletionWindow(activity, date, tz, now)) return null;
+  return (
+    <Button variant="link" size="sm" className={`min-h-11 ${className ?? ""}`} icon={<Check aria-hidden />}
+      aria-label={`Mark completed, ${activity.title}`} onClick={() => void ops.completeAsPlanned(activity)} disabled={ops.pending}>
+      Mark completed
+    </Button>
+  );
+}
+
+function Row({ activity: a, date, tz, now, ops, onOpen, meals }: RowProps) {
   const trailing: SwipeAction[] = [];
   if (a.status === "upcoming" || a.status === "paused") {
     trailing.push({
@@ -151,6 +164,7 @@ function Row({ activity: a, date, tz, ops, onOpen, meals }: RowProps) {
     >
       <RowBody activity={a} date={date} tz={tz} onOpen={onOpen} />
       <RowExtras activity={a} date={date} meals={meals} />
+      <MarkCompleted activity={a} date={date} tz={tz} now={now} ops={ops} className="ml-[60px]" />
     </SwipeActions>
   );
 }
@@ -166,17 +180,23 @@ function WorkBand({ activity: a, onOpen }: { activity: ActivityView; onOpen: (id
       <span className="min-w-0 flex-1 truncate">
         {a.title} · until {formatMinute(a.plannedEndMinute)}
       </span>
-      <span className="text-[12px]">Background</span>
+      {a.status === "completed" ? <StatusLabel status={a.status} /> : <span className="text-[12px]">Background</span>}
     </button>
   );
 }
 
 /** A status change settles with a soft highlight. */
-function Item({ activity: a, date, tz, ops, onOpen, meals }: RowProps) {
+function Item(props: RowProps) {
+  const { activity: a, date, tz, now, ops, onOpen } = props;
   const changed = useChanged(a.status);
   return (
     <li className="relative">
-      {isBackground(a) ? <WorkBand activity={a} onOpen={onOpen} /> : <Row activity={a} date={date} tz={tz} ops={ops} onOpen={onOpen} meals={meals} />}
+      {isBackground(a) ? (
+        <>
+          <WorkBand activity={a} onOpen={onOpen} />
+          <MarkCompleted activity={a} date={date} tz={tz} now={now} ops={ops} className="ml-[76px]" />
+        </>
+      ) : <Row {...props} />}
       {changed && <span key={a.status} aria-hidden className="motion-settle pointer-events-none absolute inset-0" />}
     </li>
   );
@@ -201,6 +221,7 @@ export function Timeline({
   date,
   today,
   tz,
+  now,
   ops,
   onOpen,
   meals,
@@ -213,6 +234,7 @@ export function Timeline({
   date: string;
   today: string;
   tz: string;
+  now: Date;
   ops: ActivityOps;
   onOpen: (id: string) => void;
   meals: readonly MealSummary[];
@@ -242,16 +264,18 @@ export function Timeline({
   }, [leaving]);
 
   const item = (a: ActivityView) => (
-    <Item key={a.id} activity={a} date={date} tz={tz} ops={ops} onOpen={onOpen} meals={meals} />
+    <Item key={a.id} activity={a} date={date} tz={tz} now={now} ops={ops} onOpen={onOpen} meals={meals} />
   );
   const slot = workout ? workoutSlot(activities, workout) : undefined;
   const minute = workout ? workoutMinute(activities, workout, slot) : null;
   const linked = workout?.session && activities.some((block) => block.trainingSessionId === workout.session?.id);
   const matched = activities.find((block) => block.id === slot);
   const sameKind = matched?.category === workout?.kind;
-  const planned = workout && !linked && (workout.session?.status === "in_progress" || (!workout.session && matched?.status !== "skipped"))
+  const finishedSlot = matched?.status === "skipped" || (sameKind && matched?.status === "completed");
+  const planned = workout && !linked && (workout.session?.status === "in_progress" || (!workout.session && !finishedSlot))
     ? <WorkoutRow key="workout" workout={workout} minute={minute} date={date} today={today}
-        activityId={sameKind ? matched?.id : undefined} onEdit={matched && sameKind ? () => onOpen(matched.id) : undefined} />
+        activityId={sameKind ? matched?.id : undefined} onEdit={matched && sameKind ? () => onOpen(matched.id) : undefined}
+        completion={!workout.session && matched && sameKind ? <MarkCompleted activity={matched} date={date} tz={tz} now={now} ops={ops} /> : undefined} />
     : null;
   const shown = planned && slot ? visible.filter((block) => block.id !== slot) : visible;
   const linkedWorkouts = new Set(activities.map((block) => block.trainingSessionId).filter(Boolean));

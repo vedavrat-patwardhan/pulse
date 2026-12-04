@@ -15,6 +15,7 @@ export const OP_DEFS = {
   "activity.resume": { entity: "planned_activity", kind: "action" },
   "activity.complete": { entity: "planned_activity", kind: "action" },
   "activity.completeNow": { entity: "planned_activity", kind: "action" },
+  "activity.completeAsPlanned": { entity: "planned_activity", kind: "action" },
   "activity.skip": { entity: "planned_activity", kind: "action" },
   "activity.reopen": { entity: "planned_activity", kind: "action" },
   "set.log": { entity: "exercise_set", kind: "create" },

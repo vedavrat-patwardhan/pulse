@@ -1,5 +1,5 @@
 import type { getDay } from "@/modules/day";
-import type { ActivityStatus } from "@/modules/day/domain/status";
+import { plannedCompletionWindow, recordedCompletion, type ActivityStatus } from "@/modules/day/domain/status";
 import { addDays, weekdayOf } from "@/lib/local-date";
 import { instantToLocalMinute } from "@/lib/time";
 import { isBackgroundCategory, type Category } from "../category-meta";
@@ -106,6 +106,7 @@ export type OptimisticAction =
   | { kind: "resume" }
   | { kind: "complete" }
   | { kind: "completeNow"; durationMin?: number }
+  | { kind: "completeAsPlanned"; date: string; tz: string }
   | { kind: "skip" }
   | { kind: "reopen" }
   | { kind: "reschedule"; startMinute: number; endMinute: number }
@@ -152,6 +153,10 @@ export function applyOptimistic(a: ActivityView, action: OptimisticAction, now: 
         actualDurationMin: dur,
         durationOverridden: false,
       };
+    }
+    case "completeAsPlanned": {
+      const times = plannedCompletionWindow(a, action.date, action.tz, now);
+      return times ? { ...next, ...recordedCompletion(times.start, times.end, now, "planned").patch } : a;
     }
     case "skip":
       return { ...next, status: "skipped", ...CLEARED };

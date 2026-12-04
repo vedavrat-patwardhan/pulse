@@ -1,7 +1,9 @@
 import type { z } from "zod";
 import type { Ctx } from "@/lib/context";
 import {
+  activityRefSchema,
   completeActivity,
+  completeAsPlanned,
   completeNow,
   completeNowSchema,
   pauseActivity,
@@ -83,6 +85,7 @@ export const REGISTRY: Record<OpName, OpDef> = {
   "activity.resume": activity("activity.resume", transitionRefSchema, resumeActivity),
   "activity.complete": activity("activity.complete", transitionRefSchema, completeActivity),
   "activity.completeNow": activity("activity.completeNow", completeNowSchema, completeNow),
+  "activity.completeAsPlanned": activity("activity.completeAsPlanned", activityRefSchema, completeAsPlanned),
   "activity.skip": activity("activity.skip", skipActivitySchema, skipActivity),
   "activity.reopen": activity("activity.reopen", transitionRefSchema, reopenActivity),
   "set.log": def("set.log", logSetSchema, logSet, (p, r) => pick(p, "id") ?? pick((r as { set?: unknown })?.set, "id")),

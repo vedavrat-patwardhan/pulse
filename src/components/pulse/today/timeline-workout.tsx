@@ -60,8 +60,9 @@ export function RoutineDetails({ block, exercises }: { block: TimelineBlock; exe
   );
 }
 
-export function WorkoutRow({ workout, minute, date, today, activityId, onEdit }: {
+export function WorkoutRow({ workout, minute, date, today, activityId, onEdit, completion }: {
   workout: TimelineWorkout; minute: number | null; date: string; today: string; activityId?: string; onEdit?: () => void;
+  completion?: React.ReactNode;
 }) {
   const { flow, summary, exercises, session } = workout;
   const hasDetails = flow !== null || exercises.length > 0;
@@ -89,6 +90,7 @@ export function WorkoutRow({ workout, minute, date, today, activityId, onEdit }:
               {onEdit && <Button size="sm" variant="ghost" className="min-h-11" onClick={onEdit}>Edit activity</Button>}
             </div>
           )}
+          {completion}
           {date === today && session?.status === "in_progress" && (
             <Link className="mt-1 inline-flex min-h-11 items-center text-sm font-medium text-primary" href={sessionHref(workout.kind, session.id)}>Resume workout</Link>
           )}
