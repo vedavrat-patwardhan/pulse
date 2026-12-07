@@ -8,7 +8,7 @@ import android.net.Uri;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 
-/** Read-only access for Android's notification player to the five bundled audio files. */
+/** Read-only access for Android's notification player to the bundled audio files. */
 public final class ReminderToneProvider extends ContentProvider {
     @Override public boolean onCreate() { return true; }
 
@@ -22,7 +22,7 @@ public final class ReminderToneProvider extends ContentProvider {
         var tone = tone(uri);
         if (!"r".equals(mode) || tone == null || getContext() == null) throw new FileNotFoundException();
         try {
-            return getContext().getAssets().openFd("reminder_sounds/" + tone.id + ".wav");
+            return getContext().getAssets().openFd(tone.asset());
         } catch (IOException unavailable) {
             throw new FileNotFoundException();
         }

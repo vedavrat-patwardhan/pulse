@@ -55,11 +55,18 @@ final class PulseBridge {
     }
 
     private void receive(String raw, JavaScriptReplyProxy proxy) {
-        if (raw == null || raw.length() > 65_536) return;
+        if (raw == null || raw.length() > 160 * 1024) return;
         try {
             JSONObject request = new JSONObject(raw);
             Reply reply = new Reply(request.getInt("id"), proxy);
             switch (request.getString("command")) {
+                case "widgetSnapshot" -> {
+                    var value = request.getJSONObject("value");
+                    int status = value.getInt("status");
+                    TimelineWidget.accept(activity, value.getInt("generation"),
+                            status == 200 || status == 401 || status == 403 ? status : 0,
+                            value.optJSONObject("snapshot"), value.getLong("started"));
+                }
                 case "reminderStatus" -> reply.send(status());
                 case "testReminder" -> reply.send(alarms.sendTest(Kind.WATER));
                 case "reminderSounds" -> {

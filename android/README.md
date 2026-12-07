@@ -4,15 +4,22 @@ The Pulse Android app opens the full Pulse website and adds on-device water and 
 
 Time-based water and walk reminders use the account's timezone, weekdays, quiet hours, pauses and vacation dates. The phone saves the schedule for offline delivery and refreshes it when the app opens or reconnects. If you change the schedule on another device, open Pulse on the phone to update its local copy. A reminder tap opens Today in Pulse. If this phone also receives the same reminders from the browser version, turn off browser notifications on that phone.
 
-Use **Me → Notifications → Reminder sounds** to pick and test a different tone for each reminder. Water starts with Double Chime and walk starts with Beacon. Both have a vibration pattern and high-priority notification channels. The device’s notification volume, silent mode and Do Not Disturb settings apply.
+Use **Me → Notifications → Reminder sounds** to pick a tone for each reminder. Tap a tone to preview and save it, or tap **Send test** to check system delivery. Waterdrop is suggested for water and Positive Chime for walking. Both reminders use high-priority channels with vibration. The device’s notification volume, silent mode and Do Not Disturb settings apply.
 
 ## Timeline widget
 
 Touch and hold the Android home screen, open **Widgets → Pulse → Pulse Timeline**, and add or resize the widget. It scrolls through today's scheduled and logged activities. Tap the title to open Today, the refresh icon to reload, or **Update with Tempo** to open a draft for today's date.
 
-The widget refreshes after you use Pulse and periodically while it is installed. It keeps today's snapshot on the phone for offline viewing. Signing out or removing the last widget clears the snapshot.
+The widget refreshes when you use the signed-in Pulse Android app and periodically while it is installed. It keeps today's snapshot on the phone for offline viewing. Signing out or removing the last widget clears the snapshot.
 
 Tempo can use the phone's speech recognition app to dictate into its composer. The website handles login, training and health records.
+
+## Sound credits
+
+- Waterdrop by casstway via freesound_community. [Pixabay](https://pixabay.com/sound-effects/film-special-effects-waterdrop-40044/)
+- Notification (Positive) by RibhavAgrawal. [Pixabay](https://pixabay.com/sound-effects/film-special-effects-notification-positive-230572/)
+
+Both clips are bundled as normalized mono audio under the [Pixabay Content License](https://pixabay.com/service/license-summary/).
 
 ## Development build
 

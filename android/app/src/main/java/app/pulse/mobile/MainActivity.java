@@ -45,6 +45,28 @@ public final class MainActivity extends Activity {
     private ReminderAlarms alarms;
     private PulseBridge bridge;
 
+    private void syncTimelineInWebView(WebView view, String url) {
+        if (url == null || !TimelineWidget.installed(this)) return;
+        var uri = Uri.parse(url);
+        if (!isPulseOrigin(uri) || "/login".equals(uri.getPath()) || "/auth/signout".equals(uri.getPath())) return;
+        var cached = TimelineWidget.snapshot(this);
+        long started = System.currentTimeMillis();
+        if (cached != null && started - cached.optLong("updatedAt") < 30_000) return;
+        view.evaluateJavascript(String.format(java.util.Locale.ROOT, """
+                (() => {
+                    const bridge = window.PulseAndroid;
+                    if (!bridge || window.pulseTimelineSync) return;
+                    window.pulseTimelineSync = true;
+                    const send = (status, snapshot) => bridge.postMessage(JSON.stringify({
+                        id: 0, command: 'widgetSnapshot', value: { generation: %d, started: %d, status, snapshot },
+                    }));
+                    fetch('%s', { credentials: 'same-origin', cache: 'no-store', redirect: 'error' })
+                        .then(async response => send(response.status, response.ok ? await response.json() : null))
+                        .catch(() => send(0, null)).finally(() => { window.pulseTimelineSync = false; });
+                })();
+                """, TimelineWidget.generation(), started, TimelineWidgetRefresh.PATH), null);
+    }
+
     @Override
     protected void onCreate(Bundle state) {
         super.onCreate(state);
@@ -99,6 +121,7 @@ public final class MainActivity extends Activity {
         }
         String current = web.getUrl();
         if (current != null && isPulseOrigin(Uri.parse(current))) {
+            syncTimelineInWebView(web, current);
             web.evaluateJavascript("window.dispatchEvent(new Event('pulse:android-resumed'))", null);
         }
     }
@@ -189,6 +212,11 @@ public final class MainActivity extends Activity {
         public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
             if (isPulseOrigin(Uri.parse(url))) lastPage = url;
             offline.setVisibility(View.GONE);
+        }
+
+        @Override
+        public void onPageFinished(WebView view, String url) {
+            syncTimelineInWebView(view, url);
         }
 
         @Override

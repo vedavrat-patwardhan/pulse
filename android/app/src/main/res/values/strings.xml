@@ -25,6 +25,9 @@
     <string name="timeline_widget_refresh">Refresh timeline</string>
     <string name="timeline_widget_tempo">Update with Tempo</string>
     <string name="timeline_widget_load">Tap Refresh to load today’s timeline.</string>
+    <string name="timeline_widget_refreshing">Refreshing today’s timeline…</string>
+    <string name="timeline_widget_unavailable">Couldn’t refresh the timeline. Tap here to open Pulse.</string>
+    <string name="timeline_widget_onboarding">Open Pulse to finish setting up your timeline.</string>
     <string name="timeline_widget_sign_in">Open Pulse and sign in to see today’s timeline.</string>
     <string name="timeline_widget_empty">No activities logged or scheduled today.</string>
     <string name="timeline_widget_completed">Completed</string>
