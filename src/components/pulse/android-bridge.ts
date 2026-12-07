@@ -5,7 +5,7 @@ type AndroidBridge = {
 type AndroidWindow = Window & { PulseAndroid?: AndroidBridge };
 
 export type AndroidReminderStatus = {
-  notifications: boolean; exact: boolean; configured: boolean; actions?: boolean; nextReminder?: number;
+  notifications: boolean; exact: boolean; configured: boolean; actions?: boolean; sounds?: boolean; nextReminder?: number;
 };
 export const ANDROID_RESUMED = "pulse:android-resumed";
 export const ANDROID_REMINDERS_CHANGED = "pulse:android-reminders-changed";

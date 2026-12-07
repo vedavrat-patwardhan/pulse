@@ -62,11 +62,20 @@ async function getRoutineSteps(ctx: Ctx, date: string, blocks: TimelineBlock[], 
   return Object.fromEntries(routines.map(([kind, steps]) => [kind, guidedDetails([...steps], names)]));
 }
 
-async function toTimelineWorkout(ctx: Ctx, plan: ScheduledSession | null): Promise<TimelineWorkout | null> {
-  if (!plan) return null;
+export function scheduledWorkoutDetails(plan: ScheduledSession) {
   const { template } = plan;
   const prescription = { ...(template.prescription ?? {}), ...(plan.prescription ?? {}) };
   const flow = readFlow(prescription);
+  return {
+    prescription, flow, kind: template.kind, title: flow?.name ?? template.name,
+    startMinute: typeof prescription.startMinute === "number" ? prescription.startMinute : null,
+  };
+}
+
+async function toTimelineWorkout(ctx: Ctx, plan: ScheduledSession | null): Promise<TimelineWorkout | null> {
+  if (!plan) return null;
+  const { template } = plan;
+  const { prescription, flow, kind, title, startMinute } = scheduledWorkoutDetails(plan);
   const guided = guidedSteps(prescription);
   const factor = typeof prescription.volumeFactor === "number" ? prescription.volumeFactor : null;
   const run = Array.isArray(prescription.blocks) && template.kind === "run"
@@ -75,9 +84,7 @@ async function toTimelineWorkout(ctx: Ctx, plan: ScheduledSession | null): Promi
   const durationMin = run ? Math.ceil(run.totalSec / 60) : template.targetDurationMin ?? (flow ? estimateFlowMinutes(flow) : null);
   return {
     id: template.id,
-    title: flow?.name ?? template.name,
-    kind: template.kind,
-    startMinute: typeof prescription.startMinute === "number" ? prescription.startMinute : null,
+    title, kind, startMinute,
     durationMin,
     flow,
     summary: run ? plan.summary : template.notes,

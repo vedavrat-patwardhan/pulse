@@ -34,6 +34,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import app.pulse.reminders.ReminderSchedule.Kind;
 import java.text.DateFormat;
 import java.time.Instant;
 import java.time.format.DateTimeFormatter;
@@ -383,9 +384,10 @@ public final class MainActivity extends Activity {
         if (reminders.notificationsAllowed()) {
             if (!reminders.exactAllowed()) action("Allow exact alarms", ACCENT, () ->
                     openReminderSettings(new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, packageUri())));
-            action("Send test notification", CARD, () -> {
-                if (!reminders.test()) Toast.makeText(this, "Allow the Drink water notification channel.", Toast.LENGTH_SHORT).show();
-            });
+            action("Water reminder sound", CARD, () ->
+                    reminders.alerts.showPicker(this, Kind.WATER, () -> reminders.test(Kind.WATER)));
+            action("Walk reminder sound", CARD, () ->
+                    reminders.alerts.showPicker(this, Kind.WALK, () -> reminders.test(Kind.WALK)));
         } else {
             action("Allow notifications", ACCENT, this::requestReminderNotifications);
         }

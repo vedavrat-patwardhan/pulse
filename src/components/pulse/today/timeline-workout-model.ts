@@ -34,6 +34,8 @@ export type TimelineWorkout = {
   exercises: TimelineExercise[];
 };
 
+type ScheduledSlot = Pick<TimelineWorkout, "kind" | "title" | "startMinute">;
+
 const DEFAULT_MAIN = new Set(DEFAULT_TEMPLATES.flatMap(({ items }) =>
   items.filter(({ category }) => category === "gym" || category === "run" || category === "yoga").map(({ title }) => title),
 ));
@@ -41,7 +43,7 @@ const DEFAULT_MAIN = new Set(DEFAULT_TEMPLATES.flatMap(({ items }) =>
 export const isDefaultWorkoutBlock = (block: TimelineBlock) => block.status === "upcoming" && DEFAULT_MAIN.has(block.title);
 
 /** Display the programme in the routine's main workout slot, unless a custom time moves it. */
-export function workoutSlot(activities: TimelineBlock[], workout: TimelineWorkout) {
+export function workoutSlot(activities: TimelineBlock[], workout: ScheduledSlot) {
   const candidates = activities.filter((block) => block.status === "upcoming" || block.status === "skipped" ||
     (block.status === "completed" && block.category === workout.kind));
   const exact = candidates.find((block) => block.category === workout.kind &&
@@ -55,7 +57,7 @@ export function workoutSlot(activities: TimelineBlock[], workout: TimelineWorkou
   return (exact ?? moved ?? onlyTrainingBlock ?? defaultSlot)?.id;
 }
 
-export function workoutMinute(activities: TimelineBlock[], workout: TimelineWorkout, slot: string | undefined) {
+export function workoutMinute(activities: TimelineBlock[], workout: ScheduledSlot, slot: string | undefined) {
   const block = activities.find((item) => item.id === slot);
   if (block?.category === workout.kind && (block.rescheduledCount ?? 0) > 0) return block.plannedStartMinute;
   return workout.startMinute ?? block?.plannedStartMinute ?? null;

@@ -2,6 +2,7 @@ package app.pulse.mobile;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.net.Uri;
@@ -13,6 +14,7 @@ import android.webkit.WebView;
 import androidx.webkit.JavaScriptReplyProxy;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
+import app.pulse.reminders.ReminderSchedule.Kind;
 import java.time.DateTimeException;
 import java.util.Collections;
 import java.util.Locale;
@@ -59,7 +61,15 @@ final class PulseBridge {
             Reply reply = new Reply(request.getInt("id"), proxy);
             switch (request.getString("command")) {
                 case "reminderStatus" -> reply.send(status());
-                case "testReminder" -> reply.send(alarms.sendTest());
+                case "testReminder" -> reply.send(alarms.sendTest(Kind.WATER));
+                case "reminderSounds" -> {
+                    new AlertDialog.Builder(activity).setTitle("Reminder sounds")
+                            .setItems(new String[]{"Drink water", "Walk breaks"}, (dialog, which) -> {
+                                var kind = which == 0 ? Kind.WATER : Kind.WALK;
+                                alarms.alerts.showPicker(activity, kind, () -> alarms.sendTest(kind));
+                            }).setNegativeButton("Cancel", null).show();
+                    reply.send(true);
+                }
                 case "pendingReminderLogs" -> reply.send(logs.pending(request.getString("value")));
                 case "acknowledgeReminderLogs" -> {
                     var value = request.getJSONObject("value");
@@ -100,7 +110,7 @@ final class PulseBridge {
     private JSONObject status() throws JSONException {
         return new JSONObject().put("notifications", alarms.notificationsAllowed())
                 .put("exact", alarms.exactAlarmsAllowed()).put("configured", alarms.configured())
-                .put("actions", true).put("nextReminder", alarms.nextReminder());
+                .put("actions", true).put("sounds", true).put("nextReminder", alarms.nextReminder());
     }
 
     private Uri packageUri() {

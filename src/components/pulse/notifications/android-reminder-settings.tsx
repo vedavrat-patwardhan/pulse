@@ -55,7 +55,8 @@ export function AndroidReminderSettings({ tz }: { tz: string }) {
           {status.notifications ? (
             <>
               {!status.exact && <Button onClick={() => void androidRequest("allowExact")}>Allow exact alarms</Button>}
-              {status.actions && <Button variant="outline" onClick={test} loading={pending}>Send test notification</Button>}
+              {status.sounds ? <Button variant="outline" onClick={() => void androidRequest("reminderSounds")}>Reminder sounds</Button>
+                : status.actions && <Button variant="outline" onClick={test} loading={pending}>Send test notification</Button>}
               <Button variant="outline" onClick={() => void androidRequest("notificationSettings")}>Android notification settings</Button>
             </>
           ) : <Button size="md" onClick={allow} loading={pending}>Turn on notifications</Button>}

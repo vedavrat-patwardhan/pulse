@@ -6,14 +6,15 @@ import { TempoAvatar } from "@/components/pulse/tempo/tempo-avatar";
 import { TempoPanel } from "@/components/pulse/tempo/tempo-panel";
 import { getAppCtx } from "@/lib/get-ctx";
 import { isLocalDate } from "@/lib/local-date";
+import { todayIn } from "@/lib/time";
 
 export const metadata: Metadata = { title: "Tempo", robots: { index: false, follow: false } };
 
-type Params = Promise<{ date?: string | string[] }>;
+type Params = Promise<{ date?: string | string[]; timeline?: string | string[] }>;
 
 async function Gate({ searchParams }: { searchParams: Params }) {
-  const [, { date }] = await Promise.all([getAppCtx(), searchParams]);
-  const day = typeof date === "string" && isLocalDate(date) ? date : undefined;
+  const [{ tz }, { date, timeline }] = await Promise.all([getAppCtx(), searchParams]);
+  const day = typeof date === "string" && isLocalDate(date) ? date : timeline === "today" ? todayIn(tz) : undefined;
   return <TempoPanel key={day} initialDraft={day ? `Update my timeline for ${day}: ` : undefined}
     className="h-[calc(var(--tempo-vvh,100dvh)-7.5rem)] min-h-[16rem] md:h-[calc(100dvh-9rem)]" />;
 }

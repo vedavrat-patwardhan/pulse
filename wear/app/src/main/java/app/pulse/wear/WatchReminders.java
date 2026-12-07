@@ -2,7 +2,6 @@ package app.pulse.wear;
 
 import android.app.AlarmManager;
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
@@ -10,7 +9,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
 import app.pulse.reminders.ReminderConfig;
-import app.pulse.reminders.ReminderSchedule;
+import app.pulse.reminders.ReminderAlerts;
+import app.pulse.reminders.ReminderSchedule.Kind;
 import java.time.DateTimeException;
 import java.time.Instant;
 import org.json.JSONException;
@@ -20,14 +20,13 @@ final class WatchReminders {
     static final String RING = "app.pulse.wear.RING_REMINDER";
     static final String OPEN = "app.pulse.wear.OPEN_REMINDERS";
     static final String PREFERENCES = "watch-reminders";
-    private static final String WATER = "water";
-    private static final String WALK = "walk";
     private static final int FLAGS = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
     private final Context context;
     private final SharedPreferences prefs;
     private final SharedPreferences pairing;
     private final AlarmManager alarms;
     private final NotificationManager notifications;
+    final ReminderAlerts alerts;
 
     WatchReminders(Context context) {
         this.context = context.getApplicationContext();
@@ -35,11 +34,12 @@ final class WatchReminders {
         pairing = this.context.getSharedPreferences(DeviceKey.PREFERENCES, Context.MODE_PRIVATE);
         alarms = this.context.getSystemService(AlarmManager.class);
         notifications = this.context.getSystemService(NotificationManager.class);
+        alerts = new ReminderAlerts(this.context);
     }
 
     void createChannels() {
-        notifications.createNotificationChannel(new NotificationChannel(WATER, "Drink water", NotificationManager.IMPORTANCE_DEFAULT));
-        notifications.createNotificationChannel(new NotificationChannel(WALK, "Walk breaks", NotificationManager.IMPORTANCE_DEFAULT));
+        alerts.channel(Kind.WATER);
+        alerts.channel(Kind.WALK);
     }
 
     boolean enabled() { return prefs.getBoolean("enabled", false); }
@@ -129,14 +129,15 @@ final class WatchReminders {
         var config = active();
         if (config != null) {
             var due = config.schedule().dueAt(Instant.ofEpochMilli(trigger), Instant.now());
-            if (due.contains(ReminderSchedule.Kind.WATER)) post(1, WATER, "Drink water", "Take a moment to hydrate.");
-            if (due.contains(ReminderSchedule.Kind.WALK)) post(2, WALK, "Take a walk break", "Stand up and walk around for a few minutes.");
+            if (due.contains(Kind.WATER)) post(1, Kind.WATER, "Drink water", "Take a moment to hydrate.");
+            if (due.contains(Kind.WALK)) post(2, Kind.WALK, "Take a walk break", "Stand up and walk around for a few minutes.");
         }
         reschedule();
     }
 
-    boolean test() {
-        return post(3, WATER, "Pulse watch notification test", "Your watch can receive Pulse reminders.");
+    boolean test(Kind kind) {
+        notifications.cancel(3);
+        return post(3, kind, kind == Kind.WATER ? "Drink water · Test" : "Walk break · Test", "Your watch can receive Pulse reminders.");
     }
 
     private ReminderConfig active() {
@@ -149,14 +150,16 @@ final class WatchReminders {
         notifications.cancel(3);
     }
 
-    private boolean post(int id, String channel, String title, String body) {
-        var settings = notifications.getNotificationChannel(channel);
-        if (!notificationsAllowed() || settings == null || settings.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
+    private boolean post(int id, Kind kind, String title, String body) {
+        if (!notificationsAllowed()) return false;
+        var channel = alerts.channel(kind);
+        if (channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
         var open = new Intent(context, MainActivity.class).setAction(OPEN)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         var content = PendingIntent.getActivity(context, 0, open, FLAGS);
-        notifications.notify(id, new Notification.Builder(context, channel)
+        notifications.notify(id, new Notification.Builder(context, channel.getId())
                 .setSmallIcon(R.drawable.ic_reminder)
+                .setCategory(Notification.CATEGORY_REMINDER)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setContentIntent(content)

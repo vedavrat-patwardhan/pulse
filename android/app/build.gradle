@@ -8,14 +8,15 @@ android {
 
     sourceSets.main.java.srcDir '../common/src/main/java'
     sourceSets.main.res.srcDir '../common/src/main/res'
+    sourceSets.main.assets.srcDir '../common/src/main/assets'
 
     defaultConfig {
         // Keep the existing package ID to upgrade the previous APK in place.
         applicationId 'app.pulse.reminders'
         minSdk 26
         targetSdk 34
-        versionCode 6
-        versionName '0.4.1'
+        versionCode 7
+        versionName '0.5.0'
     }
 
     compileOptions {

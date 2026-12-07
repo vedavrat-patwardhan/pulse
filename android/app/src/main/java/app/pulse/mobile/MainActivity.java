@@ -32,6 +32,7 @@ public final class MainActivity extends Activity {
     private static final String HOST = "pulse-vpp.vercel.app";
     static final String ORIGIN = "https://" + HOST;
     static final String ACTION_REMINDER = "app.pulse.reminders.OPEN_TODAY";
+    static final String ACTION_WIDGET_TEMPO = "app.pulse.reminders.OPEN_TEMPO_TIMELINE";
     private static final String TODAY = ORIGIN + "/today";
     private static final String SAVED_ORIGIN = "pulse.web.origin";
     private static final int CHOOSE_FILE = 10;
@@ -56,7 +57,7 @@ public final class MainActivity extends Activity {
         setContentView(root);
         attachWebView();
         if (state == null || !ORIGIN.equals(state.getString(SAVED_ORIGIN)) || web.restoreState(state) == null) {
-            web.loadUrl(TODAY);
+            web.loadUrl(ACTION_WIDGET_TEMPO.equals(getIntent().getAction()) ? ORIGIN + "/tempo?timeline=today" : TODAY);
         }
     }
 
@@ -82,7 +83,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        setIntent(intent);
         if (ACTION_REMINDER.equals(intent.getAction())) web.loadUrl(TODAY);
+        if (ACTION_WIDGET_TEMPO.equals(intent.getAction())) web.loadUrl(ORIGIN + "/tempo?timeline=today");
     }
 
     @Override
@@ -90,6 +93,10 @@ public final class MainActivity extends Activity {
         super.onResume();
         web.onResume();
         alarms.reschedule();
+        var snapshot = TimelineWidget.snapshot(this);
+        if (snapshot == null || System.currentTimeMillis() - snapshot.optLong("updatedAt") >= 30_000) {
+            TimelineWidgetRefresh.enqueue(this);
+        }
         String current = web.getUrl();
         if (current != null && isPulseOrigin(Uri.parse(current))) {
             web.evaluateJavascript("window.dispatchEvent(new Event('pulse:android-resumed'))", null);
@@ -101,6 +108,7 @@ public final class MainActivity extends Activity {
         web.onPause();
         bridge.stopCoachVoice();
         CookieManager.getInstance().flush();
+        TimelineWidgetRefresh.enqueue(this);
         super.onPause();
     }
 
@@ -169,8 +177,12 @@ public final class MainActivity extends Activity {
             Uri uri = Uri.parse(url);
             if (isPulseOrigin(uri) && ("/login".equals(uri.getPath()) || "/auth/signout".equals(uri.getPath()))) {
                 alarms.clear();
+                TimelineWidget.clear(MainActivity.this, true);
             }
             if (isPulseOrigin(uri) && "/auth/signout".equals(uri.getPath())) new ReminderLogs(MainActivity.this).clear();
+            if (isPulseOrigin(uri) && "/today".equals(uri.getPath()) && TimelineWidget.snapshot(MainActivity.this) == null) {
+                TimelineWidgetRefresh.enqueue(MainActivity.this);
+            }
         }
 
         @Override

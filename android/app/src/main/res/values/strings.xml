@@ -3,14 +3,14 @@
     <string name="app_name">Pulse</string>
     <string name="water">Drink water</string>
     <string name="water_body">Take a moment to hydrate.</string>
-    <string name="walk">Walk breaks</string>
     <string name="walk_title">Take a walk break</string>
     <string name="walk_body">Stand up and walk around for a few minutes.</string>
     <string name="log_water">Log 250 mL</string>
     <string name="water_saved">250 mL saved. Open Pulse to sync it.</string>
     <string name="start_walk">Start a walk</string>
     <string name="snooze_reminder">Snooze 10 min</string>
-    <string name="reminder_test_title">Pulse notification test</string>
+    <string name="water_test_title">Drink water · Test</string>
+    <string name="walk_test_title">Walk break · Test</string>
     <string name="reminder_test_body">Your phone can receive reminders from Pulse.</string>
     <string name="walk_timer">Walk timer</string>
     <string name="finish_walk">Finish walk</string>
@@ -21,4 +21,16 @@
     <string name="connection_error">Pulse couldn’t load this page. Check your connection and try again.</string>
     <string name="retry">Try again</string>
     <string name="download_unavailable">Couldn’t download this file.</string>
+    <string name="timeline_widget_title">Pulse Timeline</string>
+    <string name="timeline_widget_refresh">Refresh timeline</string>
+    <string name="timeline_widget_tempo">Update with Tempo</string>
+    <string name="timeline_widget_load">Tap Refresh to load today’s timeline.</string>
+    <string name="timeline_widget_sign_in">Open Pulse and sign in to see today’s timeline.</string>
+    <string name="timeline_widget_empty">No activities logged or scheduled today.</string>
+    <string name="timeline_widget_completed">Completed</string>
+    <string name="timeline_widget_active">In progress</string>
+    <string name="timeline_widget_paused">Paused</string>
+    <string name="timeline_widget_skipped">Skipped</string>
+    <string name="timeline_widget_logged">Logged</string>
+    <string name="timeline_widget_upcoming">Planned</string>
 </resources>

@@ -2,7 +2,6 @@ package app.pulse.mobile;
 
 import android.app.AlarmManager;
 import android.app.Notification;
-import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
@@ -11,7 +10,9 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.widget.Toast;
 import app.pulse.reminders.ReminderConfig;
+import app.pulse.reminders.ReminderAlerts;
 import app.pulse.reminders.ReminderSchedule;
+import app.pulse.reminders.ReminderSchedule.Kind;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.Duration;
@@ -26,24 +27,24 @@ final class ReminderAlarms {
     static final String ACTION_LOG = "app.pulse.reminders.LOG_WATER";
     static final String ACTION_SNOOZE = "app.pulse.reminders.SNOOZE";
     private static final long SNOOZE_MS = 10 * 60_000;
-    private static final String WATER_CHANNEL = "water";
-    private static final String WALK_CHANNEL = "walk";
     private static final int INTENT_FLAGS = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
     private final Context context;
     private final AlarmManager alarms;
     private final NotificationManager notifications;
+    final ReminderAlerts alerts;
     private final SharedPreferences prefs;
 
     ReminderAlarms(Context context) {
         this.context = context;
         alarms = context.getSystemService(AlarmManager.class);
         notifications = context.getSystemService(NotificationManager.class);
+        alerts = new ReminderAlerts(context);
         prefs = context.getSharedPreferences("reminders", Context.MODE_PRIVATE);
     }
 
     void createChannels() {
-        notifications.createNotificationChannel(new NotificationChannel(WATER_CHANNEL, context.getString(R.string.water), NotificationManager.IMPORTANCE_DEFAULT));
-        notifications.createNotificationChannel(new NotificationChannel(WALK_CHANNEL, context.getString(R.string.walk), NotificationManager.IMPORTANCE_DEFAULT));
+        alerts.channel(Kind.WATER);
+        alerts.channel(Kind.WALK);
     }
 
     private ReminderConfig load() {
@@ -139,20 +140,19 @@ final class ReminderAlarms {
                 }
             }
             if (due.contains(ReminderSchedule.Kind.WATER)) {
-                notify(1, WATER_CHANNEL, R.string.water, R.string.water_body, config.owner(), trigger);
+                notify(1, Kind.WATER, R.string.water, R.string.water_body, config.owner(), trigger);
             }
             if (due.contains(ReminderSchedule.Kind.WALK)) {
-                notify(2, WALK_CHANNEL, R.string.walk_title, R.string.walk_body, config.owner(), trigger);
+                notify(2, Kind.WALK, R.string.walk_title, R.string.walk_body, config.owner(), trigger);
             }
         }
         reschedule();
     }
 
-    boolean sendTest() {
-        var channel = notifications.getNotificationChannel(WATER_CHANNEL);
-        if (!notificationsAllowed() || channel == null || channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
-        notify(3, WATER_CHANNEL, R.string.reminder_test_title, R.string.reminder_test_body, null, 0);
-        return true;
+    boolean sendTest(Kind kind) {
+        notifications.cancel(3);
+        return notify(3, kind, kind == Kind.WATER ? R.string.water_test_title : R.string.walk_test_title,
+                R.string.reminder_test_body, null, 0);
     }
 
     private EnumMap<ReminderSchedule.Kind, Instant> snoozes() {
@@ -191,11 +191,14 @@ final class ReminderAlarms {
         return PendingIntent.getBroadcast(context, id, intent, INTENT_FLAGS);
     }
 
-    private void notify(int id, String channel, int title, int body, String owner, long trigger) {
+    private boolean notify(int id, Kind kind, int title, int body, String owner, long trigger) {
+        if (!notificationsAllowed()) return false;
+        var channel = alerts.channel(kind);
+        if (channel.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
         var openPulse = new Intent(context, MainActivity.class).setAction(MainActivity.ACTION_REMINDER)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         var content = PendingIntent.getActivity(context, 0, openPulse, INTENT_FLAGS);
-        var notification = new Notification.Builder(context, channel)
+        var notification = new Notification.Builder(context, channel.getId()).setCategory(Notification.CATEGORY_REMINDER)
                 .setSmallIcon(R.drawable.ic_reminder).setContentTitle(context.getString(title)).setContentText(context.getString(body))
                 .setContentIntent(content).setAutoCancel(true);
         if (owner != null) {
@@ -210,5 +213,6 @@ final class ReminderAlarms {
             notification.addAction(new Notification.Action.Builder(null, context.getString(R.string.snooze_reminder), action(ACTION_SNOOZE, id, owner, trigger)).build());
         }
         notifications.notify(id, notification.build());
+        return true;
     }
 }

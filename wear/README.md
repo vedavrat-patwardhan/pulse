@@ -32,4 +32,6 @@ On the watch, open **Water & walk reminders → Turn on reminders** and allow no
 
 The watch downloads the enabled **Water** and **Movement breaks** rules, their times, quiet hours, pauses and vacations. It delivers alerts from the saved schedule even when offline or disconnected from the phone. Use **Refresh schedule** to apply changes immediately when the watch is online. The watch also checks for changes in the background when Android permits. To avoid duplicate phone alerts on the watch, turn off mirroring for the phone’s Pulse app in Galaxy Wearable.
 
+In **Water & walk reminders**, open **Water reminder sound** or **Walk reminder sound**. Select one of the five sounds and tap **Send test** to try it on the watch. Sound and vibration also follow the watch’s notification volume and sound mode.
+
 [Android Developers guide to wireless watch debugging](https://developer.android.com/training/wearables/get-started/debug-wifi)
