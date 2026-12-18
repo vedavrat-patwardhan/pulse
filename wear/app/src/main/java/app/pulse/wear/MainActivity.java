@@ -20,8 +20,8 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputFilter;
 import android.text.InputType;
-import android.text.TextUtils;
-import android.util.TypedValue;
+
+
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
@@ -75,21 +75,35 @@ public final class MainActivity extends Activity {
     private WorkoutClock clock;
     private int quickMinutes;
     private boolean showingSession;
+    private boolean showingRecent;
+    private final SharedPreferences.OnSharedPreferenceChangeListener onSync = (prefs, key) -> {
+        if (showingRecent && key != null && (key.startsWith("upload/") || key.equals("can-upload"))) showRecent();
+    };
+    private Session session;
+    private TextView live, more;
+    private HeartGraph graph;
+    private int displayed;
+    private String breakMode;
+    private int fixed;
 
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             if (clock != null && showingSession) {
                 long now = SystemClock.elapsedRealtime();
-                if (clock.tick(now)) {
+                if (clock.index() != displayed && !session.closing) {
+                    showSession();
+                } else if (session.service == null && clock.due(now)) {
+                    session.advance(false, false);
                     content.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
                     persist();
                     showSession();
                 } else if (timerText != null && !clock.finished()) {
+                    updateReadings();
                     String text = stepValue(now);
                     if (!timerText.getText().toString().equals(text)) timerText.setText(text);
                 }
             }
-            handler.postDelayed(this, 150);
+            handler.postDelayed(this, 250);
         }
     };
 
@@ -103,7 +117,12 @@ public final class MainActivity extends Activity {
         ReminderSyncJob.update(this);
         restoreDownload();
         quickMinutes = storage.getInt("quick-minutes", 5);
+        breakMode = storage.getString("mode", "plan");
+        fixed = storage.getInt("fixed", 60);
+        UploadJob.schedule(this);
         restore();
+        if (Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(0, this::onBackPressed);
         if (clock == null && deviceToken != null && WatchReminders.OPEN.equals(getIntent().getAction())) {
             showReminders();
         } else if (clock == null) {
@@ -114,11 +133,15 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStart() {
         super.onStart();
+        storage.registerOnSharedPreferenceChangeListener(onSync);
         handler.post(tick);
     }
 
     @Override protected void onResume() {
         super.onResume();
+        if (showingRecent) showRecent();
+        if (showingHome && deviceToken != null && clock == null &&
+            (cached == null || !cached.date().equals(java.time.LocalDate.now().toString()))) refreshWorkouts();
         if (showingReminders) {
             reminders.refreshPermissions();
             showReminders();
@@ -127,10 +150,12 @@ public final class MainActivity extends Activity {
 
     @Override protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (clock != null) showSession();
         if (clock == null && deviceToken != null && WatchReminders.OPEN.equals(intent.getAction())) showReminders();
     }
 
     @Override protected void onStop() {
+        storage.unregisterOnSharedPreferenceChangeListener(onSync);
         handler.removeCallbacks(tick);
         persist();
         super.onStop();
@@ -145,38 +170,20 @@ public final class MainActivity extends Activity {
         if (!showingHome) {
             showHome();
         } else {
-            super.onBackPressed();
+            moveTaskToBack(true);
         }
     }
 
     private void restore() {
-        try {
-            String snapshot = storage.getString("active-workout", null);
-            if (snapshot != null) workout = WorkoutJson.workout(new JSONObject(snapshot));
-        } catch (JSONException ignored) {
-            storage.edit().remove("active-workout").apply();
-        }
-        if (workout == null) {
-            workout = Workouts.find(storage.getString("active-id", ""), storage.getInt("active-quick-minutes", 5));
-        }
-        if (workout == null) return;
-        long start = storage.getLong("active-start", -1);
-        if (start > SystemClock.elapsedRealtime()) start = -1;
-        clock = new WorkoutClock(workout.steps(),
-            storage.getInt("active-step", 0), storage.getLong("active-worked", 0),
-            storage.getLong("active-segment", 0), start);
+        session = Session.restore(storage);
+        if (session == null) return;
+        workout = session.workout;
+        clock = session.clock;
+        if (session.data.has("trackingEnabled")) startRecorder();
     }
 
     private void persist() {
-        if (clock == null) return;
-        storage.edit()
-            .putString("active-workout", WorkoutJson.snapshot(workout))
-            .putInt("active-quick-minutes", quickMinutes)
-            .putInt("active-step", clock.index())
-            .putLong("active-worked", clock.workedMs())
-            .putLong("active-segment", clock.segmentMs())
-            .putLong("active-start", clock.startedMs())
-            .apply();
+        if (session != null) session.persist();
     }
 
     private void showHome() {
@@ -191,24 +198,31 @@ public final class MainActivity extends Activity {
         if (deviceToken == null) {
             action("Connect to Pulse", ACCENT, () -> showPairing(""));
         } else {
-            action("Water & walk reminders", CARD, this::showReminders);
+            if (!storage.getBoolean("can-upload", false)) {
+                action("Pair to sync workouts", ACCENT, () -> showPairing(""));
+            }
+            if (!recent().isEmpty()) action("Recent workouts", CARD, this::showRecent);
             if (cached != null) {
                 gap(5);
                 detail("From Pulse · " + cached.date(), MUTED);
                 for (Workouts.Workout saved : cached.workouts()) {
-                    action(saved.title(), CARD, () -> select(saved));
+                    boolean today = saved.caption().equals("Today’s programme") && cached.date().equals(java.time.LocalDate.now().toString());
+                    String time = saved.caption().startsWith("Today · ") ? saved.caption().substring(8) + " · " : "";
+                    action(time + (today ? "Today · " : saved.caption().equals("Completed today") ? "Done · " : "") +
+                        saved.title(), today ? ACCENT : CARD, () -> select(saved));
                 }
             }
             if (cached == null || cached.workouts().isEmpty()) detail("No downloaded workouts yet", MUTED);
             action(busy ? "Checking Pulse…" : "Refresh workouts", CARD, this::refreshWorkouts);
-            action("Disconnect watch", CARD, this::confirmDisconnect);
+            action("Water & walk reminders", CARD, this::showReminders);
         }
+        if (deviceToken == null && !recent().isEmpty()) action("Recent workouts", CARD, this::showRecent);
         for (Workouts.Workout preset : Workouts.PRESETS) {
             if (preset.id().equals("breathing")) gap(8);
             action(preset.title() + " · " + preset.caption(), CARD, () -> select(preset));
         }
         action("Quick timer", CARD, this::showQuickTimer);
-        if (!recent().isEmpty()) action("Recent workouts", CARD, this::showRecent);
+        if (deviceToken != null) action("Disconnect watch", CARD, this::confirmDisconnect);
     }
 
     private void restoreDownload() {
@@ -265,7 +279,8 @@ public final class MainActivity extends Activity {
             try {
                 JSONObject result = api.pair(code);
                 String token = result.getString("token");
-                device.save(token, result.getString("expiresAt"));
+                device.save(token, result.getString("expiresAt"), result.getString("owner"));
+                UploadJob.schedule(this);
                 runOnUiThread(() -> {
                     if (isDestroyed()) return;
                     boolean restoreReminders = reminders.enabled();
@@ -276,8 +291,8 @@ public final class MainActivity extends Activity {
                     deviceToken = token;
                     if (restoreReminders) {
                         reminders.setEnabled(true);
-                        showReminders();
-                        refreshReminderSchedule();
+                        refreshWorkouts();
+                        ReminderSyncJob.refresh(this, ignored -> {});
                     } else {
                         showHome();
                         refreshWorkouts();
@@ -308,7 +323,8 @@ public final class MainActivity extends Activity {
                     if (isDestroyed() || !token.equals(deviceToken)) return;
                     busy = false;
                     cached = updated;
-                    storage.edit().putString("watch-workouts", response.toString()).apply();
+                    storage.edit().putString("watch-workouts", response.toString())
+                        .putString("owner", response.optString("owner")).apply();
                     if (showingHome) showHome();
                 });
             } catch (Exception error) {
@@ -434,7 +450,9 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode == REQUEST_REMINDER_NOTIFICATIONS) {
+        if (requestCode == 2 && workout != null && clock == null) {
+            startPlayer(true);
+        } else if (requestCode == REQUEST_REMINDER_NOTIFICATIONS) {
             reminders.reschedule();
             if (showingReminders) showReminders();
         }
@@ -470,80 +488,348 @@ public final class MainActivity extends Activity {
 
     private void select(Workouts.Workout selected) {
         workout = selected;
-        clock = new WorkoutClock(selected.steps());
-        persist();
+        beginScreen();
+        detail(selected.caption(), REST);
+        title(selected.title());
+        int count = 0, seconds = 0;
+        for (var s : selected.withBreaks(breakMode, fixed).steps()) {
+            if (!s.rest()) count++;
+            if (!s.rest() || !breakMode.equals("manual")) seconds += s.seconds();
+        }
+        detail(count + (count == 1 ? " interval" : " intervals") + (seconds > 0 ? " · " + formatSeconds(seconds) + " timed" : ""), MUTED);
+        action("Start workout", ACCENT, this::askSensors);
+        String label = switch (breakMode) {
+            case "manual" -> "Wait for tap";
+            case "fixed" -> fixed + "s auto";
+            default -> "As planned";
+        };
+        if (count > 1) action("Rest · " + label, CARD, this::breakOptions);
+        gap(8);
+        detail("Your sequence", REST);
+        var steps = selected.steps();
+        for (int i = 0, order = 1; i < steps.size(); i++) {
+            var s = steps.get(i);
+            if (s.rest()) continue;
+            gap(6);
+            detail(order++ + ". " + s.name(), INK);
+            String rest = "";
+            if (i + 1 < steps.size()) {
+                var next = steps.get(i + 1);
+                rest = switch (breakMode) {
+                    case "manual" -> " · wait";
+                    case "fixed" -> " · rest " + fixed + "s";
+                    default -> next.rest() ? " · rest " + next.seconds() + "s" : "";
+                };
+            }
+            detail((s.reps() > 0 ? s.reps() + " reps" : formatSeconds(s.seconds())) + rest, MUTED);
+        }
+        if (count > 1) action("Start workout", ACCENT, this::askSensors);
+        action("Back", CARD, this::showHome);
+    }
+
+    private void breakOptions() {
+        beginScreen();
+        title("Breaks");
+        detail("Count down automatically or start each interval when ready.", MUTED);
+        action("As planned", CARD, () -> choose("plan", fixed));
+        action("Wait for tap", CARD, () -> choose("manual", fixed));
+        for (int sec : new int[]{15, 30, 45, 60, 90, 120, 180}) {
+            action("Auto · " + sec + "s", CARD, () -> choose("fixed", sec));
+        }
+        action("Back", CARD, () -> select(workout));
+    }
+
+    private void choose(String mode, int seconds) {
+        fixed = seconds;
+        breakMode = mode;
+        storage.edit().putInt("fixed", seconds).putString("mode", mode).apply();
+        select(workout);
+    }
+
+    private boolean allowed(String permission) {
+        return checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    private void askSensors() {
+        if (allowed(WorkoutService.HEART) && allowed(WorkoutService.MOTION)) {
+            startPlayer(true);
+            return;
+        }
+        beginScreen();
+        title("Tracking");
+        detail("Use heart rate and movement during this workout. Saving syncs results with your paired Pulse profile and Tempo.", MUTED);
+        action("Use sensors", ACCENT, () -> {
+            var permissions = new ArrayList<String>();
+            if (!allowed(WorkoutService.MOTION)) permissions.add(WorkoutService.MOTION);
+            if (!allowed(WorkoutService.HEART)) permissions.add(WorkoutService.HEART);
+            requestPermissions(permissions.toArray(new String[0]), 2);
+        });
+        action("Timer only", CARD, () -> startPlayer(false));
+        action("Permissions", CARD, () -> openReminderSettings(
+            new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri())));
+        action("Back", CARD, () -> select(workout));
+    }
+
+    private void startPlayer(boolean track) {
+        if (clock != null || workout == null) return;
+        workout = workout.withBreaks(breakMode, fixed);
+        session = Session.begin(storage, workout, breakMode, deviceToken == null ? "" : storage.getString("owner", ""));
+        clock = session.clock;
+        if (track) {
+            session.enableTracking();
+            startRecorder();
+        }
         showSession();
+    }
+
+    private void startRecorder() {
+        if (session.service != null || clock.finished()) return;
+        if (!allowed(WorkoutService.HEART) && !allowed(WorkoutService.MOTION)) {
+            session.status = "No sensor permission";
+            return;
+        }
+        try {
+            startForegroundService(new Intent(this, WorkoutService.class));
+        } catch (RuntimeException e) {
+            session.status = "Sensors unavailable";
+        }
     }
 
     private void showSession() {
         beginScreen();
         showingSession = true;
+        displayed = clock.index();
         if (clock.finished()) {
             title("Workout done");
             detail(workout.title(), MUTED);
-            detail(formatSeconds((clock.workedMs() + 500) / 1000) + " elapsed", MUTED);
-            action("Save", ACCENT, this::saveWorkout);
+            if (session.closing) {
+                detail("Finishing sensor sync…", REST);
+                displayed = -1;
+                return;
+            }
+            if (session.hasWork()) {
+                stats(session.data);
+                action(session.owner.isEmpty() ? "Save on watch" : "Save & sync", ACCENT, this::saveWorkout);
+                if (!session.owner.isEmpty() && !storage.getBoolean("can-upload", false))
+                    detail("Pair again after saving to enable upload.", MUTED);
+            } else detail("No completed intervals", MUTED);
             action("Discard", CARD, this::confirmDiscard);
             return;
         }
-
-        Workouts.Step current = clock.current();
-        detail(clock.count() > 1 ? (clock.index() + 1) + " / " + clock.count() : workout.title(), MUTED);
-        TextView step = detail(current.name(), current.rest() ? REST : INK);
-        step.setTextSize(17);
+        var current = clock.current();
+        boolean rest = current.rest();
+        if (!clock.running()) detail("Paused", MUTED);
+        content.setPadding(content.getPaddingLeft(), dp(24), content.getPaddingRight(), dp(28));
+        var step = detail(rest ? (clock.waitForTap ? "Open rest" : "Rest") : current.name(), rest ? REST : INK);
+        step.setTextSize(15);
+        step.setMaxLines(2);
+        step.setEllipsize(android.text.TextUtils.TruncateAt.END);
         step.setTypeface(null, Typeface.BOLD);
-        timerText = detail(stepValue(SystemClock.elapsedRealtime()), current.rest() ? REST : ACCENT);
-        timerText.setAutoSizeTextTypeUniformWithConfiguration(20, 37, 1, TypedValue.COMPLEX_UNIT_SP);
-        timerText.setTypeface(Typeface.MONOSPACE);
-        timerText.setSingleLine(true);
-        timerText.setEllipsize(TextUtils.TruncateAt.END);
+        if (!rest) {
+            var demo = ExerciseDemo.create(this, current.name(), clock.running());
+            if (demo != null) content.addView(demo, new LinearLayout.LayoutParams(-1, dp(58)));
+        }
+        timerText = detail(stepValue(SystemClock.elapsedRealtime()), rest ? REST : ACCENT);
+        timerText.setTextSize(23);
+        timerText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        live = detail("", 0xffffa490);
+        updateReadings();
 
-        boolean started = clock.running() || clock.index() > 0 || clock.segmentMs() > 0;
-        String toggle = clock.running() ? "Pause" : started ? "Resume" : "Play";
-        action(toggle, ACCENT, () -> {
+        if (clock.running()) {
+            if (rest && !clock.waitForTap) {
+                action("+30 seconds", CARD, () -> { clock.extraSec += 30; persist(); showSession(); });
+                action("Wait for tap", CARD, () -> { clock.waitForTap = true; persist(); showSession(); });
+            }
+            action(rest ? "Start next" : current.reps() > 0 ? "Confirm set" : "Done", ACCENT, () -> advance(false, false));
+        }
+        if (!rest) {
+            int set = 0, total = 0;
+            for (int i = 0; i < clock.count(); i++) {
+                var other = workout.steps().get(i);
+                if (other.rest() || !other.name().equals(current.name())) continue;
+                total++;
+                if (i <= clock.index()) set++;
+            }
+            if (total > 1) detail("Set " + set + " of " + total, REST);
+        }
+        if (!current.cue().isEmpty()) detail(current.cue(), MUTED);
+        if (current.name().length() > 28) detail(current.name(), INK);
+        if (current.reps() > 0) {
+            var actual = detail(setLabel(), INK);
+            var row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER);
+            content.addView(row);
+            for (int by : new int[]{-1, 1}) {
+                var control = button(by < 0 ? "− rep" : "+ rep", CARD, () -> {
+                    session.reps = Math.max(1, Math.min(1000, session.reps + by));
+                    timerText.setText(stepValue(SystemClock.elapsedRealtime()));
+                    actual.setText(setLabel());
+                    persist();
+                });
+                row.addView(control, new LinearLayout.LayoutParams(dp(60), dp(48)));
+            }
+            action("Edit weight", CARD, this::editWeight);
+        }
+        action(clock.running() ? "Pause" : "Resume", clock.running() ? CARD : ACCENT, () -> {
             long now = SystemClock.elapsedRealtime();
             if (clock.running()) clock.pause(now); else clock.resume(now);
+            if (session.service != null) session.service.syncPause();
             persist();
             showSession();
         });
-        if (started) {
-            action(current.rest() ? "Skip rest" : "Next", CARD, () -> {
-                clock.next(SystemClock.elapsedRealtime());
+        if (clock.index() + 1 < clock.count()) {
+            var next = workout.steps().get(clock.index() + 1);
+            detail("Next · " + next.name() + (next.rest() ? session.data.optString("mode").equals("manual") ? " on tap" : " " + next.seconds() + "s" : ""), MUTED);
+        }
+        more = detail("", REST);
+        graph = new HeartGraph(this, session.heart, 1);
+        content.addView(graph, new LinearLayout.LayoutParams(-1, dp(58)));
+        updateReadings();
+        action("Restart interval", CARD, () -> {
+            boolean paused = !clock.running();
+            clock.restart(SystemClock.elapsedRealtime());
+            if (paused && session.service != null) session.service.syncPause();
+            persist();
+            showSession();
+        });
+        if (!rest) action("Skip exercise", CARD, () -> advance(true, false));
+        if (session.hasWork()) action("Finish early", CARD, () -> {
+            if (clock.running()) {
+                clock.pause(SystemClock.elapsedRealtime());
+                if (session.service != null) session.service.syncPause();
                 persist();
                 showSession();
-            });
-        }
+            }
+            new AlertDialog.Builder(this).setTitle("End here?").setMessage("Keep completed sets and skip the remaining intervals.")
+                .setPositiveButton("Finish", (d, b) -> advance(true, true)).setNegativeButton("Keep going", null).show();
+        });
         action("Discard workout", CARD, this::confirmDiscard);
         if (clock.running()) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
+    private String setLabel() {
+        return session.reps + " × " + (session.kg < 0 ? "weight unset" : session.kg + " kg");
+    }
+
+    private void editWeight() {
+        var field = new EditText(this);
+        field.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL);
+        field.setHint("kg");
+        if (session.kg >= 0) field.setText(String.valueOf(session.kg));
+        field.selectAll();
+        new AlertDialog.Builder(this).setTitle("Weight in kg").setView(field)
+            .setPositiveButton("Set", (dialog, which) -> {
+                try {
+                    double kg = Double.parseDouble(field.getText().toString().replace(',', '.'));
+                    if (!Double.isFinite(kg) || kg < 0 || kg > 1000) throw new NumberFormatException();
+                    session.kg = kg;
+                    persist();
+                    showSession();
+                } catch (NumberFormatException e) { Toast.makeText(this, "Check weight", Toast.LENGTH_SHORT).show(); }
+            }).setNeutralButton("Clear", (dialog, which) -> { session.kg = -1; persist(); showSession(); })
+            .setNegativeButton("Cancel", null).show();
+    }
+
+    private void advance(boolean skip, boolean finish) {
+        boolean paused = !clock.running();
+        session.advance(skip, finish);
+        if (paused && session.service != null && clock.running()) session.service.syncPause();
+        showSession();
+    }
+
     private String stepValue(long now) {
-        Workouts.Step step = clock.current();
-        if (step.reps() > 0) return step.reps() + " reps";
+        var step = clock.current();
+        if (step.reps() > 0) return session.reps + " reps";
+        if (clock.waitForTap) return formatSeconds(clock.elapsed(now) / 1000);
         return formatSeconds((clock.timeLeft(now) + 999) / 1000);
     }
 
-    private void saveWorkout() {
-        JSONArray updated = new JSONArray();
-        try {
-            updated.put(new JSONObject()
-                .put("title", workout.title())
-                .put("seconds", (clock.workedMs() + 500) / 1000)
-                .put("at", System.currentTimeMillis()));
-            List<JSONObject> entries = recent();
-            for (int i = 0; i < Math.min(entries.size(), 9); i++) updated.put(entries.get(i));
-        } catch (JSONException e) {
-            throw new IllegalStateException(e);
+    private void updateReadings() {
+        if (live == null || clock == null || clock.finished()) return;
+        long now = SystemClock.elapsedRealtime();
+        String pulse = session.bpm != 0 && now - session.lastReading <= 15000
+            ? "♥ " + session.bpm + " bpm" : session.status;
+        var step = clock.current();
+        if (step.inSec() > 0 && step.outSec() > 0) {
+            long phase = clock.elapsed(now) / 1000 % (step.inSec() + step.outSec());
+            pulse = (phase < step.inSec() ? "In " + (step.inSec() - phase) : "Out " + (step.inSec() + step.outSec() - phase)) + " · " + pulse;
         }
-        storage.edit().putString("recent", updated.toString()).remove("active-id").remove("active-workout").apply();
+        if (step.inSec() == 0) pulse = (clock.index() + 1) + "/" + clock.count() + " · " + pulse;
+        if (!live.getText().toString().equals(pulse)) live.setText(pulse);
+        if (graph != null) {
+            graph.setVisibility(session.heart.length() == 0 ? View.GONE : View.VISIBLE);
+            graph.update((int)((now - session.origin) / 1000));
+        }
+        if (more != null) {
+            String text = formatSeconds((clock.workedMs() + clock.elapsed(now)) / 1000) + " elapsed\n" + metrics(session.data);
+            if (!more.getText().toString().equals(text)) more.setText(text);
+        }
+    }
+
+    private String metrics(JSONObject data) {
+        var parts = new ArrayList<String>();
+        String[] keys = {"steps", "kcal", "meters", "ascent", "floors", "detectedReps", "cadence", "speed"};
+        String[] units = {" steps", " kcal", " m", " m climbed", " floors", " detected reps", " steps/min", " m/s"};
+        for (int i = 0; i < keys.length; i++)
+            if (data.has(keys[i])) parts.add(data.optString(keys[i]) + units[i]);
+        return String.join(" · ", parts);
+    }
+
+    private void stats(JSONObject data) {
+        long elapsed = (data.optLong("end") - data.optLong("start")) / 1000;
+        int work = 0, rest = 0, done = 0;
+        var segments = data.optJSONArray("segments");
+        for (int i = 0; i < segments.length(); i++) {
+            var s = segments.optJSONObject(i);
+            if (s.optBoolean("skipped")) continue;
+            if (s.optBoolean("rest")) rest += s.optInt("seconds");
+            else {
+                work += s.optInt("seconds");
+                done++;
+            }
+        }
+        detail(formatSeconds(elapsed), ACCENT).setTextSize(26);
+        detail(done + " done · " + formatSeconds(work) + " work\n" + formatSeconds(rest) + " rest", INK);
+        var heart = data.optJSONArray("heart");
+        if (heart.length() > 0) {
+            int sum = 0, high = 0, low = 250;
+            for (int i = 0; i < heart.length(); i++) {
+                int bpm = heart.optJSONArray(i).optInt(1);
+                sum += bpm;
+                high = Math.max(high, bpm);
+                low = Math.min(low, bpm);
+            }
+            gap(5);
+            detail("♥ " + Math.round((float)sum / heart.length()) + " avg bpm", 0xffffa490);
+            content.addView(new HeartGraph(this, heart, (int)elapsed), new LinearLayout.LayoutParams(-1, dp(60)));
+            detail(low + " low · " + high + " peak", INK);
+        } else detail("No pulse recorded", MUTED);
+        detail(metrics(data), REST);
+    }
+
+    private String recentKey() {
+        String owner = deviceToken == null ? "" : storage.getString("owner", "");
+        return owner.isEmpty() ? "recent" : "recent/" + owner;
+    }
+
+    private void saveWorkout() {
+        if (session.closing || !session.hasWork()) return;
+        var updated = new JSONArray().put(session.data);
+        var entries = recent();
+        for (int i = 0; i < Math.min(entries.size(), 9); i++) updated.put(entries.get(i));
+        var edit = storage.edit().putString(recentKey(), updated.toString());
+        if (!session.owner.isEmpty())
+            edit.putString(UploadJob.prefix(session.owner) + session.data.optString("id"), session.data.toString());
+        session.clear(edit);
         resetActive();
+        UploadJob.schedule(this);
         showRecent();
     }
 
     private List<JSONObject> recent() {
         var result = new ArrayList<JSONObject>();
         try {
-            var saved = new JSONArray(storage.getString("recent", "[]"));
+            var saved = new JSONArray(storage.getString(recentKey(), "[]"));
             for (int i = 0; i < saved.length(); i++) {
                 JSONObject entry = saved.optJSONObject(i);
                 if (entry != null) result.add(entry);
@@ -557,35 +843,72 @@ public final class MainActivity extends Activity {
     private void showRecent() {
         showingSession = false;
         beginScreen();
+        showingRecent = true;
         title("Recent");
+        if (deviceToken != null) {
+            int count = UploadJob.pending(storage);
+            if (count > 0) {
+                detail(count + " waiting to sync", REST);
+                if (storage.getBoolean("can-upload", false))
+                    action("Retry sync", CARD, () -> {
+                        UploadJob.schedule(this);
+                        Toast.makeText(this, "Sync requested", Toast.LENGTH_SHORT).show();
+                    });
+                else action("Pair to sync", ACCENT, () -> showPairing(""));
+            } else if (!storage.getString("owner", "").isEmpty()) detail("Synced with Pulse", REST);
+        }
         for (JSONObject entry : recent()) {
+            if (entry.has("segments")) {
+                action(entry.optString("title") + " · " + DateFormat.getDateInstance(DateFormat.SHORT)
+                    .format(new Date(entry.optLong("start"))), CARD, () -> {
+                    beginScreen();
+                    title(entry.optString("title"));
+                    stats(entry);
+                    var list = entry.optJSONArray("segments");
+                    for (int i = 0; i < list.length(); i++) {
+                        var part = list.optJSONObject(i);
+                        gap(6);
+                        detail(part.optString("name"), INK);
+                        detail(part.optBoolean("skipped") ? "Skipped" : formatSeconds(part.optInt("seconds"))
+                            + (part.has("reps") ? " · " + part.optInt("reps") + " reps" : "")
+                            + (part.has("kg") ? " · " + part.optString("kg") + " kg" : ""), MUTED);
+                    }
+                    action("Back", CARD, this::showRecent);
+                });
+                continue;
+            }
             detail(entry.optString("title"), INK);
             detail(formatSeconds(entry.optLong("seconds")) + " · "
                 + DateFormat.getDateInstance(DateFormat.SHORT).format(new Date(entry.optLong("at"))), MUTED);
             gap(6);
         }
-        action("Back", CARD, this::showHome);
+        action("Back", CARD, () -> { showHome(); refreshWorkouts(); });
     }
 
     private void confirmDiscard() {
         new AlertDialog.Builder(this).setTitle("Discard workout?")
             .setNegativeButton("Keep", null)
             .setPositiveButton("Discard", (dialog, button) -> {
-                storage.edit().remove("active-id").remove("active-workout").apply();
+                if (session.service != null) session.service.finish();
+                session.clear(storage.edit());
                 resetActive();
                 showHome();
             }).show();
     }
 
     private void resetActive() {
+        session = null;
         clock = null;
         workout = null;
     }
 
     private void beginScreen() {
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        graph = null;
+        live = more = null;
         timerText = null;
         showingHome = false;
+        showingRecent = false;
         showingSession = false;
         showingReminders = false;
         var scroll = new ScrollView(this);
@@ -644,7 +967,11 @@ public final class MainActivity extends Activity {
         shape.setColor(background);
         shape.setCornerRadius(dp(24));
         view.setBackground(new RippleDrawable(ColorStateList.valueOf(0x307A927D), shape, null));
-        view.setOnClickListener(v -> onClick.run());
+        view.setOnClickListener(v -> {
+            // The service may have advanced between the last frame and this tap.
+            if (showingSession && clock != null && displayed != clock.index()) showSession();
+            else onClick.run();
+        });
         return view;
     }
 

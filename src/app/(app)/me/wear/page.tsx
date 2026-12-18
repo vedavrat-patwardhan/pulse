@@ -1,3 +1,5 @@
+import { WatchHistory } from "@/components/pulse/wear/watch-history";
+import { watchHistory } from "@/modules/wear/sessions";
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageHeader } from "@/components/page-header";
@@ -10,12 +12,14 @@ export const metadata: Metadata = { title: "Wear OS" };
 async function Content() {
   const ctx = await getAppCtx();
   const format = new Intl.DateTimeFormat("en", { dateStyle: "medium", timeZone: ctx.tz });
-  const watches = (await listWatches(ctx)).map(({ id, createdAt, expiresAt }) => ({
+  const [paired, history] = await Promise.all([listWatches(ctx), watchHistory(ctx)]);
+  const watches = paired.map(({ id, createdAt, expiresAt }) => ({
     id, created: format.format(createdAt), expires: expiresAt ? format.format(expiresAt) : "—",
   }));
   return (
     <div className="space-y-6 py-4 md:py-6">
-      <PageHeader title="Wear OS" description="Play your Pulse workouts on your watch." />
+      <PageHeader title="Wear OS" description="Follow your plan on the watch and review each workout here." />
+      <WatchHistory history={history} tz={ctx.tz} />
       <PairWatch watches={watches} />
     </div>
   );

@@ -28,7 +28,7 @@ function fail(code: ApiErrorCode, message: string, extra: Record<string, string>
 }
 
 /**
- * The whole life of a read-only API call: authenticate, rate limit, scope check, validate, run, log.
+ * The whole life of an authenticated API call: authenticate, rate limit, scope check, validate, run, log.
  * Route files are one line each: `export const GET = (r: Request) => handleApiRequest(r, spec)`.
  */
 export async function handleApiRequest<T>(request: Request, spec: ApiRouteSpec<T>): Promise<Response> {
@@ -72,7 +72,7 @@ export async function handleApiRequest<T>(request: Request, spec: ApiRouteSpec<T
       }
     }
   } catch (err) {
-    console.error("[api] request failed", err);
+    console.error("[api] request failed", err instanceof Error ? err.name : "unknown");
     response = fail("internal_error", "Something went wrong. Please try again.", limit ? rateLimitHeaders(limit) : {});
   }
   const status = response.status;

@@ -1,3 +1,4 @@
+import { readRecording, summarizeRecording } from "@/modules/wear/recording";
 import type { Prisma } from "@/generated/prisma/client";
 import type { Ctx } from "@/lib/context";
 import { db } from "@/lib/db";
@@ -75,11 +76,14 @@ export async function getCoachContext(ctx: Ctx) {
     recentPain: pain,
     assessment,
     recentTraining: training.map(({ localDate, prescription, sessionTemplate, ...session }) => {
+      const watch = readRecording(prescription);
       const flow = readFlow(prescription);
       const storedResults = prescription && typeof prescription === "object" && "flowResults" in prescription ? prescription.flowResults : null;
       const results = flowResultSchema.array().safeParse(storedResults).data ?? [];
       return {
         ...session,
+        ...(watch ? { watch: summarizeRecording(watch),
+          watchOnlySets: watch.segments.filter(s => !s.rest && !s.skipped && !s.exerciseId) } : {}),
         name: workoutTitle(prescription) ?? sessionTemplate?.name ?? null,
         localDate: fromDbDate(localDate),
         otherActivities: results.flatMap(({ stepIndex, reps, durationSec }) => {

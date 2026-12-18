@@ -20,7 +20,7 @@ final class WorkoutJson {
 
     static Workouts.Workout workout(JSONObject data) throws JSONException {
         var list = data.getJSONArray("steps");
-        if (list.length() == 0 || list.length() > 119) throw new JSONException("Invalid number of steps");
+        if (list.length() == 0 || list.length() > 239) throw new JSONException("Invalid number of steps");
         var steps = new ArrayList<Workouts.Step>();
         for (int i = 0; i < list.length(); i++) {
             var step = list.getJSONObject(i);
@@ -31,9 +31,14 @@ final class WorkoutJson {
                 || (seconds == 0) == (reps == 0) || (rest && reps > 0)) {
                 throw new JSONException("Invalid step target");
             }
-            steps.add(new Workouts.Step(step.getString("name"), seconds, reps, rest));
+            var pacing = step.optJSONObject("pacing");
+            steps.add(new Workouts.Step(step.getString("name"), seconds, reps, rest,
+                step.isNull("exerciseId") ? "" : step.optString("exerciseId"),
+                step.isNull("cue") ? "" : step.optString("cue"),
+                pacing == null ? 0 : pacing.optInt("inSec"), pacing == null ? 0 : pacing.optInt("outSec")));
         }
-        return new Workouts.Workout(data.getString("id"), data.getString("title"), data.getString("caption"), List.copyOf(steps));
+        return new Workouts.Workout(data.getString("id"), data.getString("title"), data.getString("caption"), List.copyOf(steps), data.optString("kind", "gym"),
+            data.optString("activityId"), data.optInt("activityVersion"));
     }
 
     static String snapshot(Workouts.Workout workout) {
@@ -41,10 +46,13 @@ final class WorkoutJson {
             var list = new JSONArray();
             for (var step : workout.steps()) {
                 list.put(new JSONObject().put("name", step.name()).put("seconds", step.seconds())
+                    .put("exerciseId", step.exerciseId()).put("cue", step.cue())
+                    .put("pacing", new JSONObject().put("inSec", step.inSec()).put("outSec", step.outSec()))
                     .put("reps", step.reps()).put("rest", step.rest()));
             }
             return new JSONObject().put("id", workout.id()).put("title", workout.title())
-                .put("caption", workout.caption()).put("steps", list).toString();
+                .put("activityId", workout.activityId()).put("activityVersion", workout.activityVersion())
+                .put("kind", workout.kind()).put("caption", workout.caption()).put("steps", list).toString();
         } catch (JSONException error) {
             throw new IllegalStateException(error);
         }

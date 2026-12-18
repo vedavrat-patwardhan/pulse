@@ -4,7 +4,8 @@ plugins {
 
 android {
     namespace 'app.pulse.wear'
-    compileSdk 34
+    compileSdk 36
+    androidResources.noCompress += 'bin'
 
     sourceSets.main.java.srcDir '../../android/common/src/main/java'
     sourceSets.main.res.srcDir '../../android/common/src/main/res'
@@ -13,9 +14,9 @@ android {
     defaultConfig {
         applicationId 'app.pulse.wear'
         minSdk 30
-        targetSdk 34
-        versionCode 5
-        versionName '0.3.1'
+        targetSdk 36
+        versionCode 6
+        versionName '0.4.0'
     }
 
     compileOptions {
@@ -25,5 +26,7 @@ android {
 }
 
 dependencies {
+    implementation 'com.google.guava:guava:32.0.1-android'
+    implementation 'androidx.health:health-services-client:1.1.0'
     testImplementation 'junit:junit:4.13.2'
 }

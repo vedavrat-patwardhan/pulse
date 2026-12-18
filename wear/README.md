@@ -1,10 +1,10 @@
 # Pulse for Wear OS
 
-The watch app runs independently of the phone PWA. It downloads the signed-in user's coached workout for today and up to 15 saved workouts after pairing. Downloaded workouts, local timers and recent sessions also work without a connection. Workout results stay on the watch in this build.
+The watch app runs independently of the phone PWA. Pair once to download today’s programme, scheduled activity blocks and saved workouts. Downloaded workouts, timers, movement guides and the last ten results for this account are available offline.
 
 ## Build on a development Mac
 
-Use JDK 17, Android SDK Platform 34, Build Tools 34 and Platform Tools. Set `ANDROID_HOME` to the SDK path or put `sdk.dir` in `wear/local.properties`.
+Use JDK 17, Android SDK Platforms 34 and 36, Build Tools 34 and Platform Tools. Set `ANDROID_HOME` to the SDK path or put `sdk.dir` in `wear/local.properties`.
 
 ```sh
 ./wear/gradlew -p wear assembleDebug testDebugUnitTest
@@ -24,7 +24,21 @@ adb -s WATCH_IP:CONNECTION_PORT install -r wear/app/build/outputs/apk/debug/app-
 
 Open Pulse on the watch and choose **Connect to Pulse**. In the Pulse PWA, go to **Me → Wear OS** and generate a one-time code. Enter it on the watch within 10 minutes. Use **Refresh workouts** after updating the programme. To revoke a watch's access, use **Disconnect** on the Pulse website.
 
-The workout player uses timed intervals, automatic rests and manual rep advancement. Sensor tracking and synchronization of completed results back to Pulse are outside this first build. The APK is signed for development testing.
+## Record a workout
+
+After updating from 0.3, select **Pair to sync workouts** and generate a fresh code in **Me → Wear OS**. This grants the additional workout upload permission. Disconnect the older entry on the phone once the new one is working. The APK is signed for development testing.
+
+1. Select a workout and scroll through the sequence. Use **Rest** to follow the plan, count down a fixed break between intervals or wait for a tap. A fixed or manual break replaces the plan’s breaks for this run.
+2. Tap **Start workout**. Allow heart rate and physical activity when prompted. Pulse uses Wear OS Health Services during the workout. It leaves another app’s active recording alone. The timer also works without sensor access.
+3. Scroll for cues, rep adjustments, weight in kg, pause, restart, skip and early finish. Tap **Confirm set** after completing the displayed reps. During a rest use **+30 seconds**, **Wait for tap** or **Start next**. Pausing suspends exercise tracking. Rest keeps tracking active.
+4. Review your results and tap **Save & sync**. **Recent workouts** shows pending uploads. The watch retries over the network even without the phone. Pairing with a different account never redirects a pending upload. Unpaired recordings stay local.
+5. In **Me → Wear OS**, open an entry for its chart and intervals. Saving a scheduled session completes the original timeline entry only if it is still upcoming and unchanged. Other uploads appear as completed workouts. Tempo receives summaries and set details for workout conversations and programme generation.
+
+The watch keeps up to six hours of one-second heart rate samples per session, with gaps when readings are unavailable. It requests calories, steps, distance, floors, elevation gain, cadence, speed and detected repetitions where supported by the workout type. GPS is off. Watch estimates and confirmed sets are separate.
+
+## Offline exercise guides
+
+The 873 position sequences come from Pulse’s pinned [Free Exercise DB](https://github.com/yuhonas/free-exercise-db/tree/f00c92c7dcf1216a928a52c3706c7ce8e2f71ed5) under its [public domain license](https://github.com/yuhonas/free-exercise-db/blob/f00c92c7dcf1216a928a52c3706c7ce8e2f71ed5/LICENSE.md). To repack the assets, install cwebp and run `node wear/pack-guides.mjs /path/to/free-exercise-db/exercises` at the repository root. The player loops the positions when it finds a match. Other movements use the plan’s name, target and any available cues.
 
 ## Water and walk reminders
 

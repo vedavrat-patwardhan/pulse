@@ -1,3 +1,4 @@
+import { tempoWatchContext } from "@/modules/wear/sessions";
 import { toFile } from "@anthropic-ai/sdk";
 import type { BetaMessage, BetaMessageParam, MessageCreateParamsBase } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import { uuidv7 } from "uuidv7";
@@ -168,13 +169,18 @@ export async function prepareChat(ctx: Ctx, input: ChatInput, deps: ChatDeps): P
   // What the user undid outside the chat since their previous message, so the model treats it as intentional.
   const prevUser = [...stored].reverse().find((r) => r.role === "user" && !isToolResultMessage(r.content));
   const undone = prevUser ? await listUndoneSince(ctx.userId, conv.id, prevUser.createdAt) : [];
-  const [plan, routines] = await Promise.all([planLines(ctx, today), routineLines(ctx)]);
+  const [plan, routines, watch] = await Promise.all([
+    planLines(ctx, today), routineLines(ctx),
+    /workout|exercis|watch|heart|train|gym|plan|run|progress|recover|fitness|bpm|strength|cardio|session|performance|activity|summary|steps|yoga|routine/i.test(text)
+      ? tempoWatchContext(ctx).catch(() => []) : [],
+  ]);
   const context = buildContextText({
     today,
     weekday: weekdayOf(now, ctx.tz),
     localTime: formatMinute(nowMinute(now, today, ctx.tz)),
     tz: ctx.tz,
     planLines: plan,
+    watch,
     routineLines: routines,
     undoneLines: undoneLines(undone.flatMap((a) => (a.undoneAt ? [{ summary: a.summary, undoneAt: a.undoneAt }] : [])), now),
     carriedSummary: conv.carriedSummary,

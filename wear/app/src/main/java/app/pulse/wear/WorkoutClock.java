@@ -6,6 +6,8 @@ import java.util.List;
 final class WorkoutClock {
     private final List<Workouts.Step> steps;
     private int index;
+    boolean waitForTap;
+    int extraSec;
     private long workedMs;
     private long segmentMs;
     private long startedMs;
@@ -43,27 +45,39 @@ final class WorkoutClock {
 
     long timeLeft(long now) {
         Workouts.Step step = current();
-        return step == null ? 0 : Math.max(0, step.seconds() * 1000L - elapsed(now));
+        return step == null ? 0 : Math.max(0, (step.seconds() + extraSec) * 1000L - elapsed(now));
     }
 
     boolean tick(long now) {
-        Workouts.Step step = current();
-        if (!running() || step == null || step.seconds() == 0 || timeLeft(now) > 0) return false;
+        if (!due(now)) return false;
         next(now);
         return true;
+    }
+
+    boolean due(long now) {
+        Workouts.Step step = current();
+        return !waitForTap && running() && step != null && step.seconds() > 0 && timeLeft(now) == 0;
     }
 
     void next(long now) {
         Workouts.Step step = current();
         if (step == null) return;
         long spent = elapsed(now);
-        workedMs += step.seconds() == 0 ? spent : Math.min(spent, step.seconds() * 1000L);
+        workedMs += step.seconds() == 0 || waitForTap ? spent : Math.min(spent, (step.seconds() + extraSec) * 1000L);
+        extraSec = 0;
+        waitForTap = false;
         index++;
         segmentMs = 0;
         startedMs = !finished() ? now : -1;
     }
 
-    private long elapsed(long now) {
+    void restart(long now) {
+        segmentMs = 0;
+        extraSec = 0;
+        if (!finished()) startedMs = now;
+    }
+
+    long elapsed(long now) {
         return segmentMs + (running() ? Math.max(0, now - startedMs) : 0);
     }
 }

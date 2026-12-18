@@ -18,7 +18,8 @@ export function PairWatch({ watches }: { watches: Watch[] }) {
       <section className="space-y-4 rounded-2xl border border-border bg-card p-5" aria-labelledby="pair-watch">
         <div>
           <h2 id="pair-watch" className="font-display text-2xl">Pair your watch</h2>
-          <p className="mt-1 text-sm text-muted-foreground">Open Pulse on your Wear OS watch, tap Connect to Pulse, and enter the code below.</p>
+          <p className="mt-1 text-sm text-muted-foreground">Open Pulse on your Wear OS watch, tap Connect to Pulse, and enter the code below. For an older pairing, tap Pair to sync workouts.</p>
+          <p className="mt-2 text-sm text-muted-foreground">Pairing lets the watch download workouts and reminders and upload saved workouts, including heart-rate samples. Saving a planned workout completes its unchanged timeline entry. Tempo can use summaries and set details for coaching.</p>
         </div>
         <Button className="min-h-11" loading={pending} onClick={() => start(async () => {
           setError(null);

@@ -862,7 +862,7 @@ async function materialisePRs(tx: Tx, userId: string, sessionId: string, endedAt
   }
 }
 
-async function writeWorkoutSets(
+export async function writeWorkoutSets(
   tx: Tx,
   userId: string,
   sessionId: string,

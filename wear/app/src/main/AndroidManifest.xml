@@ -5,13 +5,20 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.BODY_SENSORS" android:maxSdkVersion="35" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
     <uses-feature android:name="android.hardware.type.watch" />
     <application android:allowBackup="false" android:usesCleartextTraffic="false" android:label="@string/app_name"
         android:icon="@drawable/ic_pulse" android:theme="@style/PulseWear">
         <meta-data android:name="com.google.android.wearable.standalone" android:value="true" />
         <provider android:name="app.pulse.reminders.ReminderToneProvider"
             android:authorities="${applicationId}.reminder-tones" android:exported="true" android:grantUriPermissions="true" />
-        <activity android:name=".MainActivity" android:exported="true">
+        <service android:name=".WorkoutService" android:foregroundServiceType="health" android:exported="false" />
+        <service android:name=".UploadJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
+        <activity android:name=".MainActivity" android:launchMode="singleTask" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

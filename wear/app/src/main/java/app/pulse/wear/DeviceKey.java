@@ -38,7 +38,7 @@ final class DeviceKey {
         }
     }
 
-    void save(String token, String expiry) throws Exception {
+    void save(String token, String expiry, String owner) throws Exception {
         var cipher = Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.ENCRYPT_MODE, secret());
         byte[] data = cipher.doFinal(token.getBytes(StandardCharsets.UTF_8));
@@ -47,13 +47,14 @@ final class DeviceKey {
         byte[] bytes = Arrays.copyOf(iv, iv.length + data.length);
         System.arraycopy(data, 0, bytes, iv.length, data.length);
         storage.edit()
+            .putString("owner", owner).putBoolean("can-upload", true).remove("watch-workouts")
             .putString("device-token", Base64.encodeToString(bytes, Base64.NO_WRAP))
             .putLong("device-expires", Instant.parse(expiry).toEpochMilli())
             .apply();
     }
 
     void clear() {
-        storage.edit().remove("device-token").remove("device-expires").remove("watch-workouts").apply();
+        storage.edit().remove("device-token").remove("owner").remove("can-upload").remove("device-expires").remove("watch-workouts").apply();
     }
 
     private SecretKey secret() throws Exception {
