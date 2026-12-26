@@ -51,3 +51,6 @@ supabase/.temp/
 
 # playwright auth state
 /tests/e2e/.auth/
+
+# openGym static browser build, unpacked before Next starts
+/public/gym/

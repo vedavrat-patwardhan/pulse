@@ -103,6 +103,7 @@ export const EXPORT_TABLES: readonly ExportTable[] = [
   { name: "routine_templates", module: "routines", model: "RoutineTemplate", range: none, localDate: null },
   { name: "routine_items", module: "routines", model: "RoutineItem", range: none, localDate: null },
   // training
+  { name: "gym_documents", module: "training", model: "GymDocument", range: none, localDate: null, orderBy: [{ userId: "asc" }] },
   { name: "training_plans", module: "training", model: "TrainingPlan", range: none, localDate: null },
   { name: "training_phases", module: "training", model: "TrainingPhase", range: none, localDate: null },
   { name: "training_weeks", module: "training", model: "TrainingWeek", range: none, localDate: null },

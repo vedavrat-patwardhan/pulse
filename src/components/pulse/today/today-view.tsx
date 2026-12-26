@@ -30,6 +30,7 @@ import { QuickLog } from "./quick-log";
 import { mealTypeForMinute, quickLogFlags, type TodayExtras } from "./today-model";
 import { TodayNumbers } from "./today-numbers";
 import { VacationCard, type TodayVacation } from "./vacation-card";
+import { GymPreview } from "./timeline-workout";
 import { Timeline } from "./timeline";
 import { workoutSlot, type TimelineExercise, type TimelineWorkout } from "./timeline-workout-model";
 import type { TodayPayload } from "./load-today";
@@ -47,6 +48,7 @@ type Props = {
   extras: TodayExtras;
   /** The viewed day is inside this vacation: calm card instead of the Now card and catch-up prompts. */
   vacation: TodayVacation | null;
+  gym?: TodayPayload["gym"];
   workout: TimelineWorkout | null;
   routine: Record<string, TimelineExercise[]>;
   history: Extract<TodayPayload, { kind: "day" }>["history"];
@@ -55,7 +57,7 @@ type Props = {
 
 const NO_LOGS: never[] = [];
 
-export function TodayView({ date, today, tz, activities: initial, nowMinute: initialMinute, serverNow, weekStart, weekPct, extras, vacation, workout, routine, history, onSelectDate }: Props) {
+export function TodayView({ date, today, tz, activities: initial, nowMinute: initialMinute, serverNow, weekStart, weekPct, extras, vacation, workout, gym = [], routine, history, onSelectDate }: Props) {
   const { activities, ops } = useActivityOps(initial, date, tz);
   const clientNow = useNow();
   const now = clientNow ?? new Date(serverNow);
@@ -138,7 +140,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ini
     </>
   );
 
-  if (activities.length === 0 && !onVacation && !workout && history.length === 0 && water.logs.length === 0) {
+  if (activities.length === 0 && !onVacation && !workout && !gym.length && history.length === 0 && water.logs.length === 0) {
     return (
       <>
         <OfflineBanner />
@@ -258,6 +260,7 @@ export function TodayView({ date, today, tz, activities: initial, nowMinute: ini
                 <Button variant="outline" className="min-h-11" onClick={updateTimeline}>Update timeline</Button>
               </div>
             </div>
+            <GymPreview plans={gym} today={isToday} />
             <Timeline activities={activities} date={date} today={today} tz={tz} now={now} ops={ops} onOpen={open}
               meals={meals} waterLogs={water.logs} workout={workout} routine={routine} history={history} />
             <div className="mt-2 flex flex-wrap gap-x-4 text-sm font-medium text-primary">

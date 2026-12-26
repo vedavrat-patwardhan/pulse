@@ -150,7 +150,19 @@ enum SyncResolution {
 }
 
 /// id equals the Supabase auth.users id (FK added in the security migration).
+model GymDocument {
+  userId    String      @id @map("user_id") @db.Uuid
+  revision  Int         @default(0)
+  document  Json
+  plan      Json
+  updatedAt DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  user      UserProfile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("gym_document")
+}
+
 model UserProfile {
+  gymDocument            GymDocument?
   id                     String       @id @db.Uuid
   displayName            String?      @map("display_name")
   birthDate              DateTime?    @map("birth_date") @db.Date

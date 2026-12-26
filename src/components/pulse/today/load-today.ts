@@ -1,3 +1,4 @@
+import { scheduledGym } from "@/modules/gym/store";
 import "server-only";
 
 import type { Ctx } from "@/lib/context";
@@ -107,18 +108,20 @@ export async function loadToday(ctx: Ctx, date: string, weekRequest = getWeek(ct
   const plan = getPlanForDate(ctx, date);
   const pausedWithoutReplacement = date >= today ? plan.then((active) => active === null ? listPausedProgrammes(ctx).then((paused) => paused.length > 0) : false) : Promise.resolve(false);
   const scheduledRequest = getScheduledSession(ctx, date, { plan, includeRunGuard: date === today });
+  const gymRequest = settle("gym schedule", () => date < today ? Promise.resolve([]) : scheduledGym(ctx, date));
   const scheduledWorkout = settle("training schedule", async () => toTimelineWorkout(ctx, await scheduledRequest));
 
   if (date > today) {
     const day = await weekRequest.then((week) => week.find((entry) => entry.localDate === date));
     const activities = day?.activities ?? [];
     const vacation = day?.onVacation ?? false;
-    const [workout, routine, hideLegacy] = await Promise.all([
+    const [workout, routine, hideLegacy, gym] = await Promise.all([
       scheduledWorkout,
       settle("guided routines", () => vacation ? Promise.resolve({}) : getRoutineSteps(ctx, date, activities, plan)),
-      pausedWithoutReplacement,
+      pausedWithoutReplacement, gymRequest,
     ]);
     return { ...shared, kind: "preview" as const, activities: hideLegacy ? activities.filter((block) => !isDefaultWorkoutBlock(block)) : activities,
+      gym: !vacation && gym.ok ? gym.data : [],
       workout: !vacation && workout.ok ? workout.data : null,
       routine: routine.ok ? routine.data : {},
       vacation,
@@ -126,7 +129,7 @@ export async function loadToday(ctx: Ctx, date: string, weekRequest = getWeek(ct
   }
 
   const dayRequest = getDay(ctx, date);
-  const [day, week, nutrition, checkIn, sleep, steps, pain, training, workouts, workout, routine, hideLegacy] = await Promise.all([
+  const [day, week, nutrition, checkIn, sleep, steps, pain, training, workouts, workout, routine, hideLegacy, gym] = await Promise.all([
     dayRequest,
     weekRequest,
     settle("nutrition", async () => {
@@ -172,7 +175,7 @@ export async function loadToday(ctx: Ctx, date: string, weekRequest = getWeek(ct
       const day = await dayRequest;
       return day.onVacation ? {} : getRoutineSteps(ctx, date, day.activities, plan);
     }),
-    pausedWithoutReplacement,
+    pausedWithoutReplacement, gymRequest,
   ]);
   const extras: TodayExtras = { nutrition, checkIn, sleep, steps, pain, training };
   // Only days that already have a plan carry a figure; the viewed day is overridden live on the client.
@@ -180,6 +183,7 @@ export async function loadToday(ctx: Ctx, date: string, weekRequest = getWeek(ct
 
   return { ...shared, kind: "day" as const, activities: hideLegacy ? day.activities.filter((block) => !isDefaultWorkoutBlock(block)) : day.activities, nowMinute: day.nowMinute,
     vacation: day.vacation, weekPct, extras,
+    gym: !day.onVacation && gym.ok ? gym.data : [],
     workout: !day.onVacation && workout.ok ? workout.data : null,
     routine: routine.ok ? routine.data : {},
     history: workouts.ok ? workouts.data.map((entry) => ({

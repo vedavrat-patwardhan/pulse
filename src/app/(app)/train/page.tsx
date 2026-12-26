@@ -1,3 +1,4 @@
+import { GymCard } from "@/components/pulse/training/gym-card";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
@@ -52,6 +53,7 @@ async function TrainContent() {
     <div className="mt-6 space-y-8">
       {plan?.state === "upcoming" && <p className="text-sm text-muted-foreground">{plan.name} starts {shortDate(plan.startDate)}</p>}
       <TodaySessionCard data={card} />
+      <Suspense fallback={<a href="/gym/index.html#/home">Open Gym</a>}><GymCard /></Suspense>
       <section aria-labelledby="trainer-heading" className="rounded-xl border border-border bg-card p-5">
         <h2 id="trainer-heading" className="font-display text-[22px]">Tempo trainer</h2>
         <p className="mt-1 text-sm text-muted-foreground">Draft a week around your goals, build a timed session or log a workout you already did.</p>

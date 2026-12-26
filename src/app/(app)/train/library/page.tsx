@@ -15,6 +15,9 @@ async function LibraryContent() {
     <div className="py-4 md:py-6">
       <TrainHeader title="Library" tab="library" description="Exercises, yoga poses, mobility and gentle breathing practices" />
       <div className="mt-6">
+        <a href="/gym/index.html#/library" className="mb-5 flex min-h-14 items-center justify-between rounded-xl border border-border bg-card px-4 text-sm font-medium">
+          Browse 5,632 gym exercises <span aria-hidden>↗</span>
+        </a>
         <LibraryBrowser exercises={exercises} />
       </div>
     </div>

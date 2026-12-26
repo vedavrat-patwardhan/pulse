@@ -1,3 +1,4 @@
+import type { GymPlan } from "@/modules/gym/model";
 import Link from "next/link";
 import { ChevronDown } from "lucide-react";
 import { Button } from "@/components/button";
@@ -102,7 +103,23 @@ export function WorkoutRow({ workout, minute, date, today, activityId, onEdit, c
 
 type PreviewBlock = TimelineBlock & { sortOrder: number; isOptional: boolean };
 
-export function UpcomingTimeline({ date, today, activities, workout, routine, vacation }: {
+export function GymPreview({ plans, today }: { plans: GymPlan[]; today: boolean }) {
+  return plans.map(plan => (
+    <div className="mb-3 rounded-xl border border-border bg-card px-4 py-3" key={plan.id}>
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs text-muted-foreground">Gym · {plan.exercises.length} exercises</p>
+          <h3 className="font-medium [overflow-wrap:anywhere]">{plan.title}</h3>
+        </div>
+        <a className="flex min-h-11 shrink-0 items-center text-sm font-medium text-primary" href={today ? "/gym/index.html#/home" : "/gym/index.html#/plan"}>{today ? "Open Gym" : "View plan"}</a>
+      </div>
+      <Details><ExerciseList exercises={plan.exercises} /></Details>
+    </div>
+  ));
+}
+
+export function UpcomingTimeline({ date, today, activities, workout, routine, vacation, gym = [] }: {
+  gym?: GymPlan[];
   date: string;
   today: string;
   activities: PreviewBlock[];
@@ -120,7 +137,8 @@ export function UpcomingTimeline({ date, today, activities, workout, routine, va
     <section aria-label="Timeline">
       <h2 className="mb-3 text-[12px] font-medium tracking-wide text-muted-foreground uppercase">Timeline</h2>
       {vacation && <p className="mb-3 text-sm text-muted-foreground">You’re on vacation this day.</p>}
-      {rows.length === 0 && !workout && !vacation && <p className="border-t border-border pt-4 text-sm text-muted-foreground">Nothing is scheduled for this day.</p>}
+      <GymPreview plans={gym} today={false} />
+      {rows.length === 0 && !gym.length && !workout && !vacation && <p className="border-t border-border pt-4 text-sm text-muted-foreground">Nothing is scheduled for this day.</p>}
       <ul className="border-t border-border">
         {rows.map((block, index) => (
           <ActivityWithWorkout key={block.id} block={block} exercises={routine[block.category]} workout={index === position ? workoutRow : null} />

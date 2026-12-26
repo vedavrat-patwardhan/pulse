@@ -1,4 +1,5 @@
 import "server-only";
+import { gymForWatch } from "@/modules/gym/store";
 import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { writeAudit } from "@/lib/audit";
@@ -149,9 +150,10 @@ async function guidedSteps(ctx: Ctx, value: unknown) {
 export async function getWatchWorkouts(ctx: Ctx) {
   const date = todayIn(ctx.tz);
   const plan = getPlanForDate(ctx, date);
-  const [scheduled, saved, day, hideLegacy] = await Promise.all([
+  const [scheduled, saved, day, hideLegacy, gym] = await Promise.all([
     getScheduledSession(ctx, date, { plan, includeRunGuard: false }), listWorkoutFlows(ctx), getDay(ctx, date),
     plan.then(async active => !active && (await listPausedProgrammes(ctx)).length > 0),
+    gymForWatch(ctx, date),
   ]);
   const today = !day.onVacation && scheduled ? await watchPlan(ctx, scheduled) : null;
   const activities = day.activities.filter(a => !hideLegacy || !isDefaultWorkoutBlock(a));
@@ -177,11 +179,20 @@ export async function getWatchWorkouts(ctx: Ctx) {
     };
   }));
   // Keep the watch response bounded even when every saved flow has 60 sets.
-  const workouts: (typeof main[number] | typeof routine[number] | ReturnType<typeof watchFlow>)[] = [...main, ...routine];
+  const workouts: (typeof main[number] | typeof routine[number] | ReturnType<typeof watchFlow> | typeof gym[number])[] = [
+    ...main, ...gym.filter(r => !day.onVacation && r.scheduled), ...routine,
+  ].slice(0,16);
   let size = JSON.stringify(workouts).length;
   for (const { id, flow } of saved.slice(0, 15)) {
     if (workouts.length >= 16) break;
     const item = watchFlow(id, flow, "Saved workout");
+    size += JSON.stringify(item).length + 1;
+    if (size > 500000) break;
+    workouts.push(item);
+  }
+  for (const item of gym) {
+    if (workouts.length >= 16) break;
+    if (workouts.includes(item)) continue;
     size += JSON.stringify(item).length + 1;
     if (size > 500000) break;
     workouts.push(item);
