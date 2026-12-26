@@ -24,7 +24,7 @@ export async function readGym({ userId }: Ctx) {
 }
 
 // Session ids come exclusively from server-owned links. No client UUID can address a Pulse session.
-async function project(tx: Prisma.TransactionClient, ctx: Ctx, data: GymInput, previous: Link[]) {
+export async function project(tx: Prisma.TransactionClient, ctx: Ctx, data: GymInput, previous: Link[]) {
   const userId = ctx.userId;
   const old = new Map(previous.map((l) => [l.externalId, l]));
   const links: Link[] = [];
@@ -72,7 +72,15 @@ async function project(tx: Prisma.TransactionClient, ctx: Ctx, data: GymInput, p
     const { localDate, startedAt, endedAt, durationSec, notes, prescription, id } = w;
     const fields = { localDate, startedAt, endedAt, durationSec, notes, prescription };
     if (w.existing) {
-      await tx.trainingSession.update({ where: { id, userId }, data: { ...fields, version: { increment: 1 } } });
+      const previousSession = await tx.trainingSession.findUniqueOrThrow({
+        where: { id, userId },
+        select: { prescription: true },
+      });
+      const watch = readRecording(previousSession.prescription);
+      await tx.trainingSession.update({
+        where: { id, userId },
+        data: { ...fields, ...(watch ? { prescription: { ...prescription, watch } } : {}), version: { increment: 1 } },
+      });
       await tx.sessionExercise.deleteMany({ where: { userId, sessionId: id } });
     } else {
       sessions.push({ id, userId, ...fields, kind: "gym" as const, status: "completed" as const });
@@ -119,6 +127,12 @@ export async function saveGym(ctx: Ctx, raw: unknown) {
       if ((input.baseRev ?? 0) !== current.rev || (input.baseWid && input.baseWid !== current.wid)) {
         return { status: 409, body: current };
       }
+      const [relay] = await tx.$queryRaw<
+        { live: Prisma.JsonObject }[]
+      >`SELECT plan->'live' as live FROM gym_document WHERE user_id=${userId}::uuid`;
+      const live = relay?.live;
+      if (live && !live.pulse && (live.status === "waiting" || live.status === "running"))
+        return { status: 423, body: { error: "Workout handed to watch" } };
       const links = await project(tx, ctx, input, row ? (row.document as Document).links : []);
       // Preserve every extension field, while only projecting the validated subset.
       const document = { state: (raw as { state: Prisma.InputJsonObject }).state, labels: input.labels, links };
@@ -126,6 +140,7 @@ export async function saveGym(ctx: Ctx, raw: unknown) {
       // Today/Watch do not need to fetch a lifetime of measurements and workout history.
       const { routines, week, dayPlan, dayPlanIds, customEx, restSec } = input.state;
       const plan = {
+        ...(live ? { live } : {}),
         labels: input.labels,
         state: { routines, week, dayPlan, dayPlanIds, customEx, restSec, workouts: [] },
         schedule: input.schedule,

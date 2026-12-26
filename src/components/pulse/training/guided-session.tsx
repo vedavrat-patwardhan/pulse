@@ -1,5 +1,7 @@
 "use client";
 
+import { Handoff } from "../wear/handoff";
+
 import { Check, ChevronLeft, Pause, Play, RotateCcw, SkipForward, Square } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -165,6 +167,10 @@ export function GuidedSession({ session }: { session: SessionView }) {
         <Button variant="secondary" className="min-h-11" icon={<Square aria-hidden className="size-4" />} onClick={() => setFinishOpen(true)}>End</Button>
       </div>
 
+      {state && step && <Handoff disabled={busy || !!session.pausedAt} pause={() => {
+        if (state.endsAt) update({...state, endsAt: null, remainingMs: Math.max(0, state.endsAt - Date.now())});
+      }} offer={{id: session.id, version: session.version, done: doneCount, index: state.idx, extraRestSec: restChoice,
+        remaining: !resting && remainingSec ? remainingSec : undefined}} />}
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
         <label className="flex items-center gap-2 text-sm text-muted-foreground">Rest between steps
           <select value={restChoice} onChange={(event) => setRestChoice(Number(event.target.value))}

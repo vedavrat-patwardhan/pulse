@@ -29,6 +29,7 @@ final class PulseBridge {
     private final ReminderLogs logs;
     private Reply notificationReply;
     private Reply voiceReply;
+    private Runnable healthResult;
     private TextToSpeech coachVoice;
     private boolean speechReady;
 
@@ -60,6 +61,15 @@ final class PulseBridge {
             JSONObject request = new JSONObject(raw);
             Reply reply = new Reply(request.getInt("id"), proxy);
             switch (request.getString("command")) {
+                case "healthConnect" -> {
+                    if (Build.VERSION.SDK_INT < 34) { reply.send(new JSONObject().put("available", false)); return; }
+                    HealthSync sync = new HealthSync(activity, request.getJSONObject("value"), reply::send);
+                    if (sync.requested()) {
+                        if (healthResult != null) { reply.send(JSONObject.NULL); return; }
+                        healthResult = sync::connected;
+                        sync.request(() -> healthResult = null);
+                    } else sync.run();
+                }
                 case "widgetSnapshot" -> {
                     var value = request.getJSONObject("value");
                     int status = value.getInt("status");
@@ -147,6 +157,12 @@ final class PulseBridge {
     }
 
     void permissionResult(int code) {
+        if (code == 18 && healthResult != null) {
+            Runnable done = healthResult;
+            healthResult = null;
+            done.run();
+            return;
+        }
         if (code != REQUEST_NOTIFICATIONS || notificationReply == null) return;
         alarms.reschedule();
         try {

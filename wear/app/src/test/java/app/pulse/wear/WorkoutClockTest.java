@@ -5,6 +5,18 @@ import java.util.List;
 import static org.junit.Assert.*;
 
 public class WorkoutClockTest {
+    @Test public void replacingBreaksPreservesTransferredSetsAndWeights() {
+        var step = new Workouts.Step("Squat", 0, 8, false, "", "Set 2 of 3", 0, 0, 7.5);
+        var routine = new Workouts.Workout("live-test", "Gym", "From phone",
+            List.of(step, Workouts.Step.rest(90), step));
+        for (String mode : List.of("manual", "fixed")) {
+            var adjusted = routine.withBreaks(mode, 30);
+            assertEquals(routine.id(), adjusted.id());
+            assertEquals(List.of(step, Workouts.Step.rest(30), step), adjusted.steps());
+            assertEquals(7.5, adjusted.steps().get(2).kg(), 0);
+        }
+    }
+
     @Test public void timedWorkAndRestAdvanceWhileRepStepsWait() {
         var clock = new WorkoutClock(List.of(
             Workouts.Step.timed("Walk", 3), Workouts.Step.rest(2), Workouts.Step.reps("Push-ups", 4)

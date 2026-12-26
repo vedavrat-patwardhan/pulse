@@ -13,3 +13,8 @@ accepts {state,labels,baseRev,baseWid}, returns {rev,wid} on success or the curr
 with HTTP 409 on a conflicting revision. Field-level merging happens in the client.
 Pulse changes are recorded in prepare.mjs, entry.js and bridge.jsx. The source tree is already patched.
 The host service is independent and does not link the browser program.
+
+The Pulse relay uses /api/gym/live with the same owner header. GET retrieves handoff status.
+POST offers a synced workout (action offer, rev and workoutId) or cancels it (action cancel and
+transfer). A finished session is returned on the next data pull. Without the relay the normal
+Gym player still works on the phone.

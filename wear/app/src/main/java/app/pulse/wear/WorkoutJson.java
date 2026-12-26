@@ -35,7 +35,7 @@ final class WorkoutJson {
             steps.add(new Workouts.Step(step.getString("name"), seconds, reps, rest,
                 step.isNull("exerciseId") ? "" : step.optString("exerciseId"),
                 step.isNull("cue") ? "" : step.optString("cue"),
-                pacing == null ? 0 : pacing.optInt("inSec"), pacing == null ? 0 : pacing.optInt("outSec")));
+                pacing == null ? 0 : pacing.optInt("inSec"), pacing == null ? 0 : pacing.optInt("outSec"), step.optDouble("kg", -1)));
         }
         return new Workouts.Workout(data.getString("id"), data.getString("title"), data.getString("caption"), List.copyOf(steps), data.optString("kind", "gym"),
             data.optString("activityId"), data.optInt("activityVersion"));
@@ -48,7 +48,7 @@ final class WorkoutJson {
                 list.put(new JSONObject().put("name", step.name()).put("seconds", step.seconds())
                     .put("exerciseId", step.exerciseId()).put("cue", step.cue())
                     .put("pacing", new JSONObject().put("inSec", step.inSec()).put("outSec", step.outSec()))
-                    .put("reps", step.reps()).put("rest", step.rest()));
+                    .put("kg",step.kg()).put("reps", step.reps()).put("rest", step.rest()));
             }
             return new JSONObject().put("id", workout.id()).put("title", workout.title())
                 .put("activityId", workout.activityId()).put("activityVersion", workout.activityVersion())

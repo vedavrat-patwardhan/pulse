@@ -1,5 +1,7 @@
 "use client";
 
+import { Handoff } from "../wear/handoff";
+
 import { Check, ChevronLeft, Plus, Replace, StickyNote, Trash2, X } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -203,6 +205,8 @@ export function GymSession({ session }: { session: SessionView }) {
         <Button className="min-h-11" onClick={() => setFinishOpen(true)}>Finish</Button>
       </div>
 
+      {exercises.length > 0 && <Handoff disabled={busy} pause={rest.clear}
+        offer={{id: session.id, version: session.version, focus: focus?.id, count: exercises.reduce((n, e) => n + setsOf(e).length, 0)}} />}
       <div className="mt-2">
         <CoachVoice active={restEnd > 0 && !finishOpen} phase={focus && restEnd ? {
           key: `${rest.rest?.startedAt}:${rests ? "rest" : "next"}`, name: focus.name,

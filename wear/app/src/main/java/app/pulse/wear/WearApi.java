@@ -28,6 +28,10 @@ final class WearApi {
         return call("/workouts", token, null);
     }
 
+    JSONObject live(String token, JSONObject message) throws IOException, JSONException {
+        return call("/live",token,message);
+    }
+
     JSONObject upload(String token, JSONObject workout) throws IOException, JSONException {
         return call("/sessions", token, workout);
     }

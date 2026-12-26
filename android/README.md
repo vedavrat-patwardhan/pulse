@@ -31,3 +31,9 @@ adb install -r android/app/build/outputs/apk/debug/pulse-android-debug.apk
 ```
 
 The development APK upgrades the previous Android test build when installed with the same signing key.
+
+## Health Connect and workout handoff
+
+On Android 14 or newer, open Me → Wear OS & Health Connect → Connect. Select individual read and write permissions. Give your activity source permission to write to Health Connect too. Foreground sync imports up to seven daily step totals in your Pulse timezone and the latest weight and resting heart rate in the last week. Pulse exports up to 20 completed sessions from the last seven days with timestamps, titles and up to 3,000 heart samples per workout when allowed. Exercise permission is required for exports. The phone syncs on opening Pulse, periodically in the foreground and on Sync now. Return to Pulse from Gym for Health Connect sync. Disconnect stops future sync and keeps existing records. Use Permissions to revoke system access.
+
+In a supported workout choose Send to watch. Keep both devices online during handoff. The watch becomes the active player and the phone displays its progress. Stay on phone cancels a pending transfer. Cancelling after the watch starts keeps only the prior phone progress. Finish with Save & sync on the watch. See wear/README.md for offline behaviour.

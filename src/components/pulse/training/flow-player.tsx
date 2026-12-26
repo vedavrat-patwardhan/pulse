@@ -1,5 +1,7 @@
 "use client";
 
+import { Handoff } from "../wear/handoff";
+
 import { RotateCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -212,6 +214,10 @@ export function FlowPlayer({ session, flow }: { session: SessionView; flow: Work
   return (
     <div className="space-y-5 py-4 md:py-6">
       <TrainHeader title={flow.name} breadcrumbs={[{ label: "Train", href: "/train" }]} />
+      {segment && loaded && <Handoff disabled={pending || preparing} pause={() => { if (active) toggle(); }}
+        offer={{id: session.id, version: session.version, results: progress.results, index: progress.index,
+          totalMs: progress.totalMs + elapsed(progress, time), extraRestSec: progress.extraRestSec,
+          remaining: !rest && remaining ? remaining : undefined}} />}
       <section className={`mx-auto max-w-2xl space-y-5 rounded-2xl border p-5 sm:p-8 ${rest ? "border-primary/35 bg-primary/5" : "border-border bg-card"}`} aria-labelledby="player-heading">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <CoachVoice phase={segment ? {

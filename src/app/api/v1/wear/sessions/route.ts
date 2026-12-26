@@ -1,3 +1,4 @@
+import {finishHandoff} from "@/modules/gym/live";
 import { hashToken } from "@/modules/api-access/domain/token";
 import { InvalidInputError } from "@/lib/errors";
 import { handleApiRequest } from "@/modules/api-access";
@@ -35,6 +36,7 @@ export const POST = (request: Request) => handleApiRequest(request, {
     if (!body || typeof body !== "object" || !("owner" in body) || body.owner !== hashToken("wear:" + ctx.userId)) {
       throw new InvalidInputError("Wrong watch account.");
     }
+    if ("transfer" in body) return finishHandoff(ctx,body);
     return importRecording(ctx, body);
   },
 });

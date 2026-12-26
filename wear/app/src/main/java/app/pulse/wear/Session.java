@@ -10,6 +10,7 @@ import org.json.JSONObject;
 /** Main-thread state shared by the player and the foreground recorder. */
 final class Session {
     static Session active;
+    final LiveLink link = new LiveLink();
     final SharedPreferences store;
     final Workouts.Workout workout;
     final WorkoutClock clock;
@@ -38,16 +39,18 @@ final class Session {
         origin = SystemClock.elapsedRealtime() - Math.max(0, System.currentTimeMillis() - data.getLong("start"));
     }
 
-    static Session begin(SharedPreferences prefs, Workouts.Workout workout, String mode, String owner) {
+    static Session begin(SharedPreferences prefs, Workouts.Workout workout, String mode, String owner, String claim) {
         try {
-            var data = new JSONObject().put("id", UUID.randomUUID().toString()).put("kind", workout.kind())
+            var data = new JSONObject().put("id", claim == null ? UUID.randomUUID().toString() : claim).put("kind", workout.kind())
                 .put("title", workout.title()).put("mode", mode).put("start", System.currentTimeMillis())
                 .put("segments", new JSONArray()).put("heart", new JSONArray());
+            if (claim != null) data.put("transfer",workout.id().substring(5));
             if (!workout.activityId().isEmpty()) data.put("activityId", workout.activityId()).put("activityVersion", workout.activityVersion());
             if (workout.id().length() == 36) data.put("templateId", workout.id());
             var s = new Session(prefs, workout, new WorkoutClock(workout.steps()), data, owner);
             s.clock.resume(s.origin);
             s.reps = s.clock.current().reps();
+            s.kg = s.clock.current().kg();
             active = s;
             s.persist();
             return s;
@@ -90,6 +93,7 @@ final class Session {
 
     void persist() {
         if (active != this) return;
+        link.publish(this,false);
         store.edit().putString("active-workout", WorkoutJson.snapshot(workout))
             .putString("workout-data", data.toString()).putString("active-owner", owner)
             .putInt("active-step", clock.index()).putLong("active-worked", clock.workedMs())
@@ -137,8 +141,8 @@ final class Session {
             } else {
                 var next = clock.current();
                 reps = next.reps();
-                kg = -1;
-                if (!next.rest()) {
+                kg = next.kg();
+                if (!next.rest() && kg < 0) {
                     for (int i = segments.length() - 1; i >= 0; i--) {
                         var prior = segments.getJSONObject(i);
                         if (prior.optString("name").equals(next.name()) && prior.has("kg")) {

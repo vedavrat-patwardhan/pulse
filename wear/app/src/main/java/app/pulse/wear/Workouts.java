@@ -3,7 +3,10 @@ package app.pulse.wear;
 import java.util.List;
 
 final class Workouts {
-    record Step(String name, int seconds, int reps, boolean rest, String exerciseId, String cue, int inSec, int outSec) {
+    record Step(String name, int seconds, int reps, boolean rest, String exerciseId, String cue, int inSec, int outSec, double kg) {
+        Step(String name, int seconds, int reps, boolean rest, String exerciseId, String cue, int inSec, int outSec) {
+            this(name, seconds, reps, rest, exerciseId, cue, inSec, outSec, -1);
+        }
         Step(String name, int seconds, int reps, boolean rest) { this(name, seconds, reps, rest, "", "", 0, 0); }
         static Step timed(String name, int seconds) { return new Step(name, seconds, 0, false); }
         static Step reps(String name, int reps) { return new Step(name, 0, reps, false); }

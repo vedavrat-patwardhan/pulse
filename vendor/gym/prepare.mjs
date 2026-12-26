@@ -119,3 +119,5 @@ patch('src/views/Settings.jsx', /\{\/\* Attribution the media licence[\s\S]+?NOT
 patch('src/lib/push.js', /export const pushSupported = .*$/m, 'export const pushSupported = () => false')
 patch('src/lib/modules.js', 'Streaks, the Coach, themes, the lot.', 'Streaks, challenges, themes and more.')
 patch('src/lib/modules.js', 'Plus weigh-ins, measurements, photos and your health apps.', 'Plus weigh-ins, measurements and photos.')
+patch('src/store/useStore.js', 'const a = from?.active || null', `const a = from?.active || null
+    if (a && !a.editingWorkoutId && to?.workouts?.some(w=>w.id===a.id)) return null`)

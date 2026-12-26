@@ -29,36 +29,43 @@ public final class UploadJob extends JobService {
                 .setBackoffCriteria(30000, JobInfo.BACKOFF_POLICY_EXPONENTIAL).build());
     }
 
+    // Share the queue and executor so a foreground send cannot race a scheduled retry.
+    static void sendNow(SharedPreferences prefs) {
+        NETWORK.execute(() -> drain(prefs));
+    }
+
     @Override public boolean onStartJob(JobParameters params) {
         var prefs = getSharedPreferences(DeviceKey.PREFERENCES, MODE_PRIVATE);
-        running = NETWORK.submit(() -> {
-            String owner = prefs.getString("owner", "");
-            String token = new DeviceKey(prefs).get();
-            boolean retry = false;
-            if (token != null && !owner.isEmpty()) {
-                var api = new WearApi();
-                for (var entry : prefs.getAll().entrySet()) {
-                    if (!entry.getKey().startsWith(prefix(owner))) continue;
-                    if (Thread.currentThread().isInterrupted() || !owner.equals(prefs.getString("owner", ""))) break;
-                    try {
-                        var data = new JSONObject((String) entry.getValue()).put("owner", owner);
-                        if (api.upload(token, data).getString("id").equals(data.getString("id"))) {
-                            prefs.edit().remove(entry.getKey()).apply();
-                        }
-                    } catch (WearApi.ApiException e) {
-                        if (e.status == 401 || e.status == 403) {
-                            if (token.equals(new DeviceKey(prefs).get())) prefs.edit().putBoolean("can-upload", false).apply();
-                            break;
-                        }
-                        if (e.status == 400) continue; // Keep locally for manual retry.
-                        retry = true;
-                        break;
-                    } catch (Exception e) { retry = true; break; }
-                }
-            }
-            jobFinished(params, retry);
-        });
+        running = NETWORK.submit(() -> jobFinished(params, drain(prefs)));
         return true;
+    }
+
+    private static boolean drain(SharedPreferences prefs) {
+        String owner = prefs.getString("owner", "");
+        String token = new DeviceKey(prefs).get();
+        boolean retry = false;
+        if (token != null && !owner.isEmpty()) {
+            var api = new WearApi();
+            for (var entry : prefs.getAll().entrySet()) {
+                if (!entry.getKey().startsWith(prefix(owner))) continue;
+                if (Thread.currentThread().isInterrupted() || !owner.equals(prefs.getString("owner", ""))) break;
+                try {
+                    var data = new JSONObject((String) entry.getValue()).put("owner", owner);
+                    if (api.upload(token, data).getString("id").equals(data.getString("id"))) {
+                        prefs.edit().remove(entry.getKey()).apply();
+                    }
+                } catch (WearApi.ApiException e) {
+                    if (e.status == 401 || e.status == 403) {
+                        if (token.equals(new DeviceKey(prefs).get())) prefs.edit().putBoolean("can-upload", false).apply();
+                        break;
+                    }
+                    if (e.status == 400) continue; // Keep locally for manual retry.
+                    retry = true;
+                    break;
+                } catch (Exception e) { retry = true; break; }
+            }
+        }
+        return retry;
     }
 
     @Override public boolean onStopJob(JobParameters params) {

@@ -49,3 +49,9 @@ The watch downloads the enabled **Water** and **Movement breaks** rules, their t
 In **Water & walk reminders**, open **Water reminder sound** or **Walk reminder sound**. Tap one of the ten tones to preview and save it. Use **Send test** to check system delivery. Sound and vibration also follow the watch’s notification volume and sound mode. [Sound credits](../android/README.md#sound-credits)
 
 [Android Developers guide to wireless watch debugging](https://developer.android.com/training/wearables/get-started/debug-wifi)
+
+## Continue from phone
+
+Use Pulse phone 0.6.0 and watch 0.5.0 or newer. Update both apps in place. The phone and watch have different package IDs, so the relay uses authenticated HTTPS through Pulse. No new pairing is needed if the existing watch token has recording access. Open Me → Wear OS & Health Connect on the phone to pair if needed.
+
+In Gym, strength, guided or custom workouts tap Send to watch. On the paired watch tap Continue from phone, choose the rest mode, check the remaining sets, start and allow optional sensor permissions. Keep both online to start. The watch can continue offline after it takes control. The phone polls while the session is visible and shows the last progress and available heart rate. Save & sync queues the recording on the watch and attempts upload immediately. Avoid cancelling a handoff while an offline recording is waiting. If discarded offline, cancel the waiting session on the phone as well. On completion the original workout is updated once. The phone and watch do not edit it concurrently.

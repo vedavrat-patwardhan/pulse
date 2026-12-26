@@ -1,3 +1,6 @@
+import { phoneHandoff, phoneStatus, readHandoff } from "@/modules/gym/live";
+import { InvalidInputError } from "@/lib/errors";
+import { ZodError } from "zod";
 import { ensureProfileOnce, getUser } from "@/lib/auth";
 import { importChoices, readGym, saveGym } from "@/modules/gym/store";
 
@@ -23,6 +26,7 @@ export async function GET(req: Request, { params }: Params) {
   const ctx = await identity(req, path === "me");
   if (ctx instanceof Response) return ctx;
   if (path === "me") return json({ user: { id: ctx.userId, name: "Pulse" } });
+  if (path === "live") return json(phoneStatus(await readHandoff(ctx)));
   if (path === "history") return json(await importChoices(ctx));
   if (path === "config") return json({ signed_in: true, allow_guest: false, invite_only: true, coach: null });
   if (path === "data" || path === "data/rev") {
@@ -70,4 +74,20 @@ export async function PUT(req: Request, { params }: Params) {
   }
   const result = await saveGym(ctx, data);
   return json(result.body, result.status);
+}
+
+export async function POST(req: Request, { params }: Params) {
+  if ((await params).path.join("/") !== "live") return json({ error: "Unknown path" }, 404);
+  if (req.headers.get("sec-fetch-site") === "cross-site") return json({ error: "Invalid origin" }, 403);
+  const ctx = await identity(req);
+  if (ctx instanceof Response) return ctx;
+  try {
+    const raw = await req.text();
+    if (raw.length > 1024) return json({ error: "Too large" }, 413);
+    return json(await phoneHandoff(ctx, JSON.parse(raw)));
+  } catch (e) {
+    if (e instanceof InvalidInputError) return json({ error: e.message }, 400);
+    if (e instanceof ZodError || e instanceof SyntaxError) return json({ error: "Invalid transfer" }, 400);
+    throw e;
+  }
 }

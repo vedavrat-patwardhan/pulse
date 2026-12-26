@@ -65,6 +65,7 @@ public final class MainActivity extends Activity {
     private String deviceToken;
     private WorkoutJson.Download cached;
     private boolean busy;
+    private boolean checkingLive, claiming;
     private boolean showingHome;
     private boolean showingReminders;
     private boolean refreshingReminders;
@@ -167,6 +168,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (claiming) return;
         if (!showingHome) {
             showHome();
         } else {
@@ -201,6 +203,8 @@ public final class MainActivity extends Activity {
             if (!storage.getBoolean("can-upload", false)) {
                 action("Pair to sync workouts", ACCENT, () -> showPairing(""));
             }
+            if (storage.getBoolean("can-upload",false))
+                action(checkingLive ? "Checking phone…" : "Continue from phone", ACCENT, this::checkPhone);
             if (!recent().isEmpty()) action("Recent workouts", CARD, this::showRecent);
             if (cached != null) {
                 gap(5);
@@ -223,6 +227,36 @@ public final class MainActivity extends Activity {
         }
         action("Quick timer", CARD, this::showQuickTimer);
         if (deviceToken != null) action("Disconnect watch", CARD, this::confirmDisconnect);
+    }
+
+    private void checkPhone() {
+        if (checkingLive || deviceToken == null || clock != null) return;
+        checkingLive=true;
+        String token=deviceToken;
+        showHome();
+        network.execute(()->{
+            Workouts.Workout offered=null;
+            String message="No handoff yet. Tap Send to watch in Pulse Gym.";
+            try {
+                var result=api.live(token,null);
+                if(!result.getString("owner").equals(storage.getString("owner","")))throw new JSONException("Account changed");
+                if (result.optBoolean("retry") && !storage.contains("claim/"+result.getString("owner")+"/"+result.getString("transfer")))
+                    message="Another watch has this workout.";
+                else if(result.optBoolean("available"))offered=WorkoutJson.workout(result.getJSONObject("workout"));
+            } catch(Exception e){message="Could not check phone. Check internet and pairing.";}
+            final var found=offered;
+            final String info=message;
+            runOnUiThread(()->{
+                checkingLive=false;
+                if(isDestroyed() || !showingHome || clock!=null || !token.equals(deviceToken))return;
+                if(found!=null){select(found);return;}
+                beginScreen();
+                title("Phone workout");
+                detail(info,MUTED);
+                action("Try again",ACCENT,this::checkPhone);
+                action("Back",CARD,this::showHome);
+            });
+        });
     }
 
     private void restoreDownload() {
@@ -521,7 +555,7 @@ public final class MainActivity extends Activity {
                     default -> next.rest() ? " · rest " + next.seconds() + "s" : "";
                 };
             }
-            detail((s.reps() > 0 ? s.reps() + " reps" : formatSeconds(s.seconds())) + rest, MUTED);
+            detail((s.reps() > 0 ? s.reps() + " reps" : formatSeconds(s.seconds())) + (s.kg() > 0 ? " · " + s.kg() + " kg" : "") + rest, MUTED);
         }
         if (count > 1) action("Start workout", ACCENT, this::askSensors);
         action("Back", CARD, this::showHome);
@@ -572,8 +606,47 @@ public final class MainActivity extends Activity {
 
     private void startPlayer(boolean track) {
         if (clock != null || workout == null) return;
+        if (workout.id().startsWith("live-")) {
+            if (claiming || deviceToken==null) return;
+            claiming=true;
+            String token=deviceToken;
+            String owner=storage.getString("owner","");
+            String transfer=workout.id().substring(5);
+            String key="claim/"+owner+"/"+transfer;
+            String id=storage.getString(key, java.util.UUID.randomUUID().toString());
+            storage.edit().putString(key,id).apply();
+            beginScreen();
+            title("Connecting…");
+            network.execute(()->{
+                try {
+                    api.live(token,new JSONObject().put("owner",owner).put("transfer",transfer)
+                        .put("id",id).put("action","claim"));
+                    runOnUiThread(()->{
+                        claiming=false;
+                        if(isDestroyed() || !token.equals(deviceToken) || clock!=null)return;
+                        beginPlayer(track,id);
+                        storage.edit().remove(key).apply();
+                    });
+                }catch(Exception error){
+                    runOnUiThread(()->{
+                        claiming=false;
+                        if(isDestroyed())return;
+                        beginScreen();
+                        title("Not connected");
+                        detail("Check your connection and phone workout.",MUTED);
+                        action("Retry",ACCENT,()->startPlayer(track));
+                        action("Back",CARD,this::showHome);
+                    });
+                }
+            });
+            return;
+        }
+        beginPlayer(track,null);
+    }
+
+    private void beginPlayer(boolean track,String claim) {
         workout = workout.withBreaks(breakMode, fixed);
-        session = Session.begin(storage, workout, breakMode, deviceToken == null ? "" : storage.getString("owner", ""));
+        session = Session.begin(storage, workout, breakMode, deviceToken == null ? "" : storage.getString("owner", ""),claim);
         clock = session.clock;
         if (track) {
             session.enableTracking();
@@ -650,9 +723,10 @@ public final class MainActivity extends Activity {
                 total++;
                 if (i <= clock.index()) set++;
             }
-            if (total > 1) detail("Set " + set + " of " + total, REST);
+            if (total > 1 && !current.cue().startsWith("Set ")) detail("Set " + set + " of " + total, REST);
         }
         if (!current.cue().isEmpty()) detail(current.cue(), MUTED);
+        if (session.data.has("transfer")) detail(session.link.offline ? "Recording offline" : "Linked to phone",REST);
         if (current.name().length() > 28) detail(current.name(), INK);
         if (current.reps() > 0) {
             var actual = detail(setLabel(), INK);
@@ -746,6 +820,7 @@ public final class MainActivity extends Activity {
 
     private void updateReadings() {
         if (live == null || clock == null || clock.finished()) return;
+        session.link.publish(session,false);
         long now = SystemClock.elapsedRealtime();
         String pulse = session.bpm != 0 && now - session.lastReading <= 15000
             ? "♥ " + session.bpm + " bpm" : session.status;
@@ -820,7 +895,9 @@ public final class MainActivity extends Activity {
         var edit = storage.edit().putString(recentKey(), updated.toString());
         if (!session.owner.isEmpty())
             edit.putString(UploadJob.prefix(session.owner) + session.data.optString("id"), session.data.toString());
+        boolean handoff = session.data.has("transfer");
         session.clear(edit);
+        if (handoff) UploadJob.sendNow(storage);
         resetActive();
         UploadJob.schedule(this);
         showRecent();
@@ -890,6 +967,7 @@ public final class MainActivity extends Activity {
             .setNegativeButton("Keep", null)
             .setPositiveButton("Discard", (dialog, button) -> {
                 if (session.service != null) session.service.finish();
+                session.link.publish(session,true);
                 session.clear(storage.edit());
                 resetActive();
                 showHome();

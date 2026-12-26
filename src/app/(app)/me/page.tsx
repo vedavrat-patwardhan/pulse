@@ -56,7 +56,7 @@ async function MeContent() {
         <InstallPrompt variant="row" />
         <LinkRow href="/me/sync" title="Sync & offline" detail="Pending changes and conflicts" />
         <LinkRow href="/me/export" title="Data export" detail="Download your data as JSON or CSV" />
-        <LinkRow href="/me/wear" title="Wear OS" detail="Watch workouts, heart rate and pairing" />
+        <LinkRow href="/me/wear" title="Wear OS & Health Connect" detail="Live workouts, health sync and pairing" />
         <LinkRow href="/me/api" title="API access" detail="Personal tokens for reading your data" />
         <LinkRow href="/me/tempo" title="Tempo usage" detail="What Tempo costs and today's limits" />
       </MeSection>

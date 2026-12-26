@@ -171,10 +171,11 @@ export function watchRoutines(data: GymInput, date: string) {
   const result = [];
   for (const routine of list) {
     if (result.length === 12) break;
+    if (routine.exercises.some(e => !e.seconds && (!e.repsMax || e.repsMax > 200))) continue;
     const steps = [];
     for (const e of routine.exercises) {
       for (let i = 0; i < e.sets; i++) {
-        steps.push({ name: e.name, seconds: e.seconds ?? 0, reps: e.repsMax ?? 0, rest: false, cue: e.notes });
+        steps.push({ name: e.name, seconds: e.seconds ?? 0, reps: e.seconds ? 0 : e.repsMax ?? 0, rest: false, cue: e.notes });
         if (e.restSec) steps.push({ name: "Rest", seconds: e.restSec, reps: 0, rest: true });
       }
       if (steps.length > 120) break;

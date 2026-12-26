@@ -5,6 +5,7 @@ vi.mock("@/lib/auth", () => ({
   getUser: auth,
   ensureProfileOnce: async () => ({ onboardedAt: new Date(), tz: "Asia/Kolkata" }),
 }));
+vi.mock("@/modules/gym/live", () => ({phoneHandoff: vi.fn(), readHandoff: vi.fn(), phoneStatus: vi.fn()}));
 vi.mock("@/modules/gym/store", () => ({ readGym: read, saveGym: write }));
 import { GET, PUT } from "@/app/api/gym/[...path]/route";
 const params = { params: Promise.resolve({ path: ["data"] }) };

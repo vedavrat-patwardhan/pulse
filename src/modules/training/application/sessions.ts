@@ -931,7 +931,13 @@ export async function listWorkoutsForDay(ctx: Ctx, date: string) {
 }
 
 /** Completes the session: records the outcome and PRs, then completes the linked activity. */
-export async function finishSession(ctx: Ctx, rawInput: FinishSessionInput): Promise<SessionSummary> {
+// Only internal callers can provide sensor data and append sets in the finish transaction.
+export async function finishSession(ctx: Ctx, rawInput: FinishSessionInput, relay?: {
+  watch: import("@/modules/wear/recording").Recording;
+  avgHr: number | null;
+  maxHr: number | null;
+  apply(tx: Tx): Promise<void>;
+}): Promise<SessionSummary> {
   const input = finishSessionSchema.parse(rawInput);
   const s = await db.trainingSession.findFirst({ where: { id: input.id, userId: ctx.userId, deletedAt: null } });
   if (!s) throw new NotFoundError("TrainingSession");
@@ -957,13 +963,14 @@ export async function finishSession(ctx: Ctx, rawInput: FinishSessionInput): Pro
 
   await db.$transaction(
     async (tx) => {
+      if (relay) await relay.apply(tx);
       const res = await tx.trainingSession.updateMany({
         where: { id: s.id, userId: ctx.userId, version: input.baseVersion, status: "in_progress" },
         data: {
           status: "completed",
           endedAt: patch.endedAt ?? now,
           pausedMs: patch.pausedMs ?? s.pausedMs,
-          prescription: flow
+          prescription: relay ? json({ ...publicPrescription(s.prescription), ...(flow ? {flowResults} : {}), watch: relay.watch }) : flow
             ? json({ ...publicPrescription(s.prescription), flowResults })
             : withPaused(s.prescription, null),
           rpe: input.rpe ?? null,
@@ -981,6 +988,7 @@ export async function finishSession(ctx: Ctx, rawInput: FinishSessionInput): Pro
                 surface: run?.surface || null,
               }
             : { durationSec: activeSec }),
+          ...(relay ? { avgHr: relay.avgHr, maxHr: relay.maxHr, distanceM: relay.watch.meters } : {}),
         },
       });
       if (res.count === 0) throw new ConflictError("TrainingSession", s.id, input.baseVersion + 1);

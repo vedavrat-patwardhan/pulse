@@ -1,7 +1,7 @@
 // Pulse modifications to openGym, 2026-12-26. AGPL-3.0-or-later.
 import { useStore } from './store/useStore.js'
 import { EXDB } from './lib/exercises-data.js'
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 
 import { mergePlan } from './lib/plan-share.js'
 import { sessionVolume } from './lib/history/volume.ts'
@@ -13,7 +13,7 @@ export function withLabels(body) {
   const data = JSON.parse(body)
   const { workouts, routines } = data.state
   const labels = new Map()
-  for (const list of [workouts, routines]) {
+  for (const list of [workouts, routines, data.state.active ? [data.state.active] : []]) {
     for (const item of list || []) {
       for (const e of item.entries || item.ex || []) {
         if (names.has(e.id)) labels.set(e.id, names.get(e.id))
@@ -46,13 +46,13 @@ export function PulseLinks() {
       location.assign(target)
     } finally { setLeaving(false) }
   }
-  return <nav aria-label="Pulse" style={{ display:'flex', alignItems:'center', gap:'12px', minHeight:44, padding:'6px 0', fontSize:13, flexWrap:'wrap', fontWeight:600 }}>
+  return <><nav aria-label="Pulse" style={{ display:'flex', alignItems:'center', gap:'12px', minHeight:44, padding:'6px 0', fontSize:13, flexWrap:'wrap', fontWeight:600 }}>
     <a onClick={leave} style={{color:'var(--green)'}} href="/train">{leaving ? 'Saving…' : '‹ Pulse'}</a>
     <a onClick={leave} style={{color:'inherit'}} href="/tempo">Tempo</a>
     <a onClick={leave} style={{color:'inherit'}} href="/me/wear">Watch</a>
     <ImportPulse />
     <a style={{color:'inherit',marginInlineStart:'auto'}} href="./source.html">AGPL source</a>
-  </nav>
+  </nav><Transfer /></>
 }
 
 function ImportPulse() {
@@ -124,4 +124,105 @@ function ImportPulse() {
       </details>)}
     </dialog>}
   </>
+}
+
+// A watch owns the remaining sets until the user saves, discards or explicitly takes back control.
+async function transferRequest(body) {
+  const r = await fetch('/api/gym/live', {
+    method: body ? 'POST' : 'GET', cache: 'no-store',
+    headers:{'X-Gym-Owner':window.gymOwner,'Content-Type':'application/json'},
+    body: body ? JSON.stringify(body) : undefined,
+  })
+  const value = await r.json()
+  if(!r.ok) throw Error(value.error || 'Could not reach Pulse.')
+  return value
+}
+
+function Transfer() {
+  const ready = useStore(s=>s.ready)
+  const active = useStore(s=>s.S.active?.id)
+  const [live,setLive] = useState(null)
+  const [busy,setBusy] = useState(false)
+  const [note,setNote] = useState('')
+  const counter = useRef(0)
+  const tracking = live?.status==='waiting' || live?.status==='running'
+  const [now,setNow]=useState(Date.now)
+  useEffect(()=>{
+    if(!ready) return
+    let stopped=false, timer
+    async function refresh() {
+      const generation=counter.current
+      if(document.hidden || busy) return
+      try {
+        const status=await transferRequest()
+        if(stopped || generation!==counter.current) return
+        if(status.pulse && status.status==='finished' && tracking) {
+          location.replace('/train/history/'+status.workoutId+'?done=1')
+          return
+        }
+        if(!status.pulse && status.status==='finished' && (tracking || active===status.workoutId)) {
+          const store=useStore.getState()
+          await store.pullState()
+          if(generation!==counter.current) return
+          const latest=useStore.getState()
+          if(!latest.S.workouts.some(w=>w.id===status.workoutId))throw Error()
+          if(latest.S.active?.id===status.workoutId)latest.update(s=>{s.active=null})
+          setNote('Saved to Gym and Pulse history.')
+          location.hash='/history'
+        } else if(status.status==='cancelled' && tracking) {
+          setNote('Session returned to phone.')
+        } else if(tracking)setNote('')
+        setLive(status)
+      } catch {
+        if(tracking)setNote('Waiting for a connection. Your watch can keep recording.')
+      } finally {
+        if(!stopped && tracking)timer=setTimeout(refresh,4000)
+      }
+    }
+    const onVisible=()=>{clearTimeout(timer);void refresh()}
+    document.addEventListener('visibilitychange',onVisible)
+    void refresh()
+    const tick=tracking?setInterval(()=>setNow(Date.now()),1000):null
+    return ()=>{stopped=true;clearTimeout(timer);clearInterval(tick);document.removeEventListener('visibilitychange',onVisible)}
+  },[ready,active,tracking,busy])
+  async function send() {
+    setBusy(true);setNote('');counter.current++
+    try {
+      const store=useStore.getState()
+      await store.pushState()
+      const rev=JSON.parse(localStorage.getItem('gym_sync')||'{}').rev
+      if(useStore.getState().sync?.pending || !rev)throw Error('Sync your phone workout first, then retry.')
+      setLive(await transferRequest({action:'offer',workoutId:active,rev}))
+    }catch(e){setNote(e.message || 'Could not send workout. Check your connection.')}
+    finally{setBusy(false)}
+  }
+  async function cancel() {
+    if(live.status==='running' && !confirm('Only the sets completed before handoff will remain. Unsaved watch progress will be lost. Take back control?'))return
+    counter.current++
+    setBusy(true)
+    try {setLive(await transferRequest({action:'cancel',transfer:live.transfer}));setNote('You can continue on this phone.')}
+    catch(e){setNote(e.message)}
+    finally{setBusy(false)}
+  }
+  const event=live?.event
+  const age=Math.max(0,Math.floor((now-(live?.updated||now))/1000))
+  const seconds=event?.remaining==null?null:Math.max(0,event.remaining-(event.paused?0:age))
+  const button={width:'100%',borderRadius:18,padding:13,fontWeight:700,fontSize:15,background:'var(--green)',color:'#111'}
+  if(!tracking)return <>
+    {active && <button style={button} disabled={busy} onClick={send}>{busy?'Syncing…':'Send to watch'}</button>}
+    {note && <p role="status" style={{padding:12}}>{note}</p>}
+  </>
+  return <dialog ref={node=>{if(node&&!node.open)node.showModal()}} onCancel={e=>e.preventDefault()}
+    style={{margin:'auto',background:'#121917',color:'#f6faf7',border:'1px solid #465248',borderRadius:24,width:'min(92vw,440px)',padding:24,lineHeight:1.5}}>
+    <div style={{color:'#c8f382',fontWeight:700}}>{event ? (age>35?'Last watch update '+age+'s ago':event.paused?'Paused on watch':'Live on watch'):'Ready for your watch'}</div>
+    <h2 style={{fontSize:24,marginBlock:12}}>{event?.current||live.title}</h2>
+    {event ? <>
+      <div style={{fontSize:30,fontWeight:700}}>{seconds!=null&&age<=35?seconds+'s':event.reps?event.reps+' reps':''}{event.kg>0?' · '+event.kg+' kg':''}</div>
+      <p>{live.done+(event.completed||0)} of {live.done+live.remaining} sets done{event.bpm&&age<=35?' · ♥ '+event.bpm+' bpm':''}</p>
+      <p style={{marginBlock:18}}>Tap Save &amp; sync on your watch when finished. You can leave this screen while it records.</p>
+    </>:<p style={{marginBlock:18}}>Open Pulse on the paired watch and tap <b>Continue from phone</b>. Review the remaining {live.remaining} sets and start. {live.done} {live.done===1?'set':'sets'} already done.</p>}
+    {note && <p role="status">{note}</p>}
+    <a style={{...button,display:'block',textAlign:'center',background:'#c8f382'}} href="/train">Back to Pulse</a>
+    <button style={{width:'100%',padding:14,color:'#fff'}} disabled={busy} onClick={cancel}>{event?'Cancel watch handoff':'Stay on phone'}</button>
+  </dialog>
 }
